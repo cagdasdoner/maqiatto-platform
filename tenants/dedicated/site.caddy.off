@@ -4,7 +4,17 @@ br5.maqiatto.com {
 	# Paid users get sent to /register (the app's page is /signup; its header link is hidden here).
 	redir /register /signup 302
 	redir /register/ /signup 302
-	reverse_proxy dedicated-web:8080
+	# Control service (control/): patrons' private pages, Patreon webhook, admin overview.
+	@control path /p/* /patreon/*
+	handle @control {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy control:8090
+	}
+	handle {
+		reverse_proxy dedicated-web:8080
+	}
 }
 
 # Plain HTTP stays available for the websocket test client (ws://...:8883 is blocked from

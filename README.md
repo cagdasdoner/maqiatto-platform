@@ -28,6 +28,7 @@ and WebSocket connections can be routed by host name; plain MQTT gets a per-cust
 - `mosquitto/` – mosquitto 2.0.18 + mosquitto-go-auth (MySQL backend, reads the existing `PBKDF2$sha256$901$…` hashes).
 - `core/` – caddy, mariadb 10.11, mongo 4.4 (4.4 because the app's Mongo drivers need the legacy wire protocol).
 - `tenant/compose.yml` – template for one tenant (broker + web), started as compose project `mq-<tenant>`.
+- `control/` – Patreon service (Python): webhook + sync, patrons' private pages, admin overview. See below.
 - `tenants/<name>/` – `tenant.env` (ports, limits, flags), `site.caddy`; generated on the server and git-ignored:
   `secrets.env`, `app.env` (legacy mail/OAuth keys), `certs/`.
 
@@ -40,6 +41,29 @@ sudo maqctl backup                  # also runs nightly (02:41), kept 7 days in 
 sudo maqctl certsync                # also runs every 6 h; restarts a broker only when its cert changed
 ```
 Deploying code changes: copy the changed files to `/opt/maqiatto/...`, `sudo maqctl build`, `sudo maqctl up <t>`.
+
+## Patreon control service (`control/`)
+Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
+- `/patreon/webhook` – Patreon webhook (all `members:*` triggers, HMAC-MD5 signed). Each event re-reads the
+  member from the API. A full sync also runs at start-up and every 6 h.
+- `/p/<token>` – each active paying patron's private page: tier, status, a change booked for the next billing
+  date (from the pledge history), and a form that creates the website account plus broker login on the tier's
+  broker. `TIER_TENANT` in `control/compose.yml` maps tiers to tenants. Accounts are never disabled automatically yet.
+- `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon), and
+  the latest webhook events. HTTP Basic: `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
+
+Data lives in MariaDB `maqiatto_control`, which is in the nightly backup. The `control` DB user may only
+read, insert and delete in the tenants' broker `users` tables, and `control` in Mongo has readWrite on the
+tenants' web databases.
+```
+sudo maqctl control-init patreon.env  # first time: secrets, DB + Mongo users (file holds the PATREON_* keys)
+sudo maqctl control-up                # build + (re)start after code changes
+sudo maqctl control-webhook           # register/repair the Patreon webhook (stores its secret)
+sudo docker exec maqiatto-control-control-1 python -m control status
+```
+Patreon tokens: the service refreshes the creator token itself and keeps it in the DB. After that, the
+copies in your local `.env` are stale. Note: `will_pay_amount_cents` is in the patron's own currency, so
+don't compare it with tier prices.
 
 ## Adding a tenant (e.g. a paying customer with their own broker)
 1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,

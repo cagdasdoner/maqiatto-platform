@@ -1,0 +1,91 @@
+"""MariaDB storage for the control service (schema maqiatto_control)."""
+import contextlib
+import pymysql
+
+from . import config
+
+SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS settings (
+        k VARCHAR(64) PRIMARY KEY,
+        v TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)""",
+    """CREATE TABLE IF NOT EXISTS tiers (
+        id VARCHAR(32) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        amount_cents INT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)""",
+    """CREATE TABLE IF NOT EXISTS patrons (
+        member_id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(32),
+        email VARCHAR(255),
+        full_name VARCHAR(255),
+        patron_status VARCHAR(32),
+        tier_id VARCHAR(32),
+        entitled_cents INT,
+        will_pay_cents INT,
+        last_charge_status VARCHAR(32),
+        last_charge_date DATETIME NULL,
+        next_charge_date DATETIME NULL,
+        pledge_start DATETIME NULL,
+        is_gifted TINYINT NOT NULL DEFAULT 0,
+        is_free_trial TINYINT NOT NULL DEFAULT 0,
+        deleted TINYINT NOT NULL DEFAULT 0,
+        first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY patrons_email (email))""",
+    """CREATE TABLE IF NOT EXISTS pages (
+        token CHAR(43) PRIMARY KEY,
+        member_id VARCHAR(64) NOT NULL UNIQUE,
+        tenant VARCHAR(32) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_viewed_at DATETIME NULL,
+        account_email VARCHAR(255) NULL,
+        account_created_at DATETIME NULL)""",
+    """CREATE TABLE IF NOT EXISTS events (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        event VARCHAR(64),
+        member_id VARCHAR(64),
+        signature_ok TINYINT NOT NULL,
+        processed TINYINT NOT NULL DEFAULT 0,
+        body MEDIUMTEXT)""",
+    # Change booked for the next billing date (from pledge history): a lower tier, or the end.
+    "ALTER TABLE patrons ADD COLUMN IF NOT EXISTS next_tier_id VARCHAR(32) NULL",
+    "ALTER TABLE patrons ADD COLUMN IF NOT EXISTS ending TINYINT NOT NULL DEFAULT 0",
+]
+
+
+@contextlib.contextmanager
+def connect(database=config.DB["database"]):
+    conn = pymysql.connect(host=config.DB["host"], user=config.DB["user"], password=config.db_password(),
+                           database=database, autocommit=True, charset="utf8mb4",
+                           cursorclass=pymysql.cursors.DictCursor, connect_timeout=10)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def query(sql, args=None, database=config.DB["database"]):
+    with connect(database) as c, c.cursor() as cur:
+        cur.execute(sql, args)
+        return cur.fetchall()
+
+
+def execute(sql, args=None, database=config.DB["database"]):
+    with connect(database) as c, c.cursor() as cur:
+        return cur.execute(sql, args)
+
+
+def init_schema():
+    for stmt in SCHEMA:
+        execute(stmt)
+
+
+def get_setting(key, default=None):
+    rows = query("SELECT v FROM settings WHERE k=%s", (key,))
+    return rows[0]["v"] if rows else default
+
+
+def set_setting(key, value):
+    execute("INSERT INTO settings (k, v) VALUES (%s, %s) ON DUPLICATE KEY UPDATE v=VALUES(v)", (key, str(value)))

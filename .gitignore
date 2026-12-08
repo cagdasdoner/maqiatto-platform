@@ -18,3 +18,5 @@ node_modules/
 nohup.out
 *.log
 app/uploads/
+__pycache__/
+*.pyc

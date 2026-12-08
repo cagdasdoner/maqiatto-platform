@@ -1,0 +1,24 @@
+# Control service. Secrets come from control/secrets.env (made by `maqctl control-init`).
+name: maqiatto-control
+
+services:
+  control:
+    build: .
+    image: maqiatto/control:latest
+    restart: unless-stopped
+    env_file: secrets.env
+    environment:
+      PUBLIC_BASE: https://br5.maqiatto.com
+      SYNC_HOURS: "6"
+      # Patreon tier id -> tenant whose broker that tier uses.
+      # Benefits ($3.30) -> public broker, Privileges ($9.90) and Independence ($12.90) -> br5.
+      TIER_TENANT: "4722388:free,4722389:dedicated,5176328:dedicated"
+    networks:
+      maqiatto:
+        aliases: [control]
+    mem_limit: 128m
+    cpus: 0.5
+
+networks:
+  maqiatto:
+    external: true

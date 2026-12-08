@@ -1,0 +1,361 @@
+"""HTTP endpoints, served behind Caddy on br5.maqiatto.com:
+  /patreon/webhook   Patreon webhook (HMAC-MD5 signed)
+  /patreon/admin     admin overview (HTTP Basic auth)
+  /p/<token>         a patron's private page: membership status + account creation
+"""
+import base64
+import hashlib
+import hmac
+import html
+import json
+import logging
+import re
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import accounts, config, patreon, service, store
+
+log = logging.getLogger("web")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+STATUS_TEXT = {"active_patron": "Active", "declined_patron": "Payment declined",
+               "former_patron": "Ended", None: "Free follower"}
+
+CSS = """
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--muted:#5d6675;--line:#e3e6eb;--accent:#0b6bcb;
+--ok:#1a7f37;--warn:#9a6700;--bad:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--ink:#e6e9ee;--muted:#9aa3b1;
+--line:#2d333d;--accent:#5aa9ff;--ok:#4ac26b;--warn:#d4a72c;--bad:#ff6b6b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}main.wide{max-width:1200px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}
+.muted{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+padding:18px;margin:16px 0}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+dt{color:var(--muted)}dd{margin:0;word-break:break-word}.ok{color:var(--ok)}.warn{color:var(--warn)}
+.bad{color:var(--bad)}label{display:block;margin:10px 0 4px;font-weight:600}
+input[type=email],input[type=password],input[type=text]{width:100%;padding:9px 10px;border:1px solid var(--line);
+border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+button{margin-top:14px;padding:9px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;
+font:inherit;font-weight:600;cursor:pointer}button.small{margin:0;padding:4px 10px;font-size:13px}
+.note{padding:10px 12px;border-radius:8px;border:1px solid var(--line);margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:7px 8px;
+border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}code{font-size:13px}input.link{font-size:12px;padding:5px 6px;min-width:260px}
+"""
+
+
+def e(value):
+    return html.escape("" if value is None else str(value))
+
+
+def money(cents):
+    return "" if cents is None else f"${cents / 100:.2f}"
+
+
+def date(d):
+    return d.strftime("%d %b %Y") if d else ""
+
+
+def page_html(title, body, wide=False):
+    return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"<meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<meta name=robots content=noindex><title>{e(title)}</title><style>{CSS}</style></head>"
+            f"<body><main{' class=wide' if wide else ''}>{body}</main></body></html>")
+
+
+def pledge_notice(p):
+    """Tell the patron about a change booked for the next billing date (a downgrade or the end)."""
+    if p["patron_status"] != "active_patron":
+        return ""
+    when = date(p["next_charge_date"]) or "the next billing date"
+    if p["ending"]:
+        return f"<div class='note warn'>Your membership is set to end on {e(when)}.</div>"
+    t = service.tiers().get(p["next_tier_id"]) if p["next_tier_id"] else None
+    if t and t["id"] != p["tier_id"]:
+        return (f"<div class='note'>From {e(when)} your membership changes to {e(t['title'])} "
+                f"({e(money(t['amount_cents']))}/month).</div>")
+    return ""
+
+
+def account_block(tenant, broker_user, email):
+    t = config.TENANTS[tenant]
+    ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(t['broker_host'])}:{v}</code></dd>"
+                    for k, v in config.PORTS.items())
+    return (f"<dl><dt>Website</dt><dd><a href='{e(t['site'])}/login'>{e(t['site'])}</a> "
+            f"(log in with {e(email)})</dd><dt>Broker username</dt><dd><code>{e(broker_user)}</code></dd>"
+            f"<dt>Broker password</dt><dd>the password you chose</dd>{ports}</dl>"
+            f"<p class=muted>Add topics, and change your broker username, on the website's Broker "
+            f"Configuration page.</p>")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "maqiatto-control"
+    sys_version = ""
+
+    # ---------- plumbing
+    def log_message(self, fmt, *args):
+        path = re.sub(r"^/p/[^/?]+", "/p/<token>", self.path)
+        log.info("%s %s -> %s", self.command, path, args[1] if len(args) > 1 else "")
+
+    def send(self, status, body, ctype="text/html; charset=utf-8", extra=None, scripts=False):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Robots-Tag", "noindex")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+                         + ("script-src 'unsafe-inline'; " if scripts else "")
+                         + "form-action 'self'; frame-ancestors 'none'")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def body(self, limit=1_000_000):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > limit:
+            raise ValueError("body too large")
+        return self.rfile.read(n)
+
+    def form(self):
+        return {k: v[0] for k, v in urllib.parse.parse_qs(self.body(20_000).decode("utf-8", "replace")).items()}
+
+    def admin_ok(self):
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Basic "):
+            try:
+                user, _, pw = base64.b64decode(auth[6:]).decode().partition(":")
+            except Exception:
+                user, pw = "", ""
+            if hmac.compare_digest(user, config.ADMIN_USER) and hmac.compare_digest(pw, config.admin_password()):
+                return True
+        self.send(401, "authentication required", "text/plain",
+                  {"WWW-Authenticate": 'Basic realm="MaQiaTTo admin", charset="UTF-8"'})
+        return False
+
+    def same_origin(self):
+        origin = self.headers.get("Origin") or self.headers.get("Referer") or ""
+        return origin.startswith(config.PUBLIC_BASE)
+
+    # ---------- routing
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        try:
+            if path == "/patreon/health":
+                return self.send(200, "ok", "text/plain")
+            if path == "/patreon/admin":
+                return self.admin_ok() and self.send(200, self.admin_page(), scripts=True)
+            m = re.fullmatch(r"/p/([A-Za-z0-9_-]{43})", path)
+            if m:
+                return self.customer(m.group(1))
+            self.send(404, page_html("Not found", "<h1>Not found</h1>"))
+        except Exception:
+            log.exception("GET %s failed", path)
+            self.send(500, page_html("Error", "<h1>Something went wrong</h1><p>Please try again later.</p>"))
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        try:
+            if path == "/patreon/webhook":
+                return self.webhook()
+            if path in ("/patreon/admin/sync", "/patreon/admin/newlink"):
+                if not self.admin_ok():
+                    return
+                if not self.same_origin():
+                    return self.send(403, "bad origin", "text/plain")
+                if path.endswith("/sync"):
+                    service.jobs.put("sync")
+                else:
+                    service.new_page_token(self.form().get("member_id", ""))
+                return self.send(303, "", extra={"Location": "/patreon/admin"})
+            m = re.fullmatch(r"/p/([A-Za-z0-9_-]{43})", path)
+            if m:
+                return self.customer(m.group(1), self.form())
+            self.send(404, "not found", "text/plain")
+        except Exception:
+            log.exception("POST %s failed", path)
+            self.send(500, page_html("Error", "<h1>Something went wrong</h1><p>Please try again later.</p>"))
+
+    # ---------- webhook
+    def webhook(self):
+        raw = self.body()
+        secret = store.get_setting("webhook_secret")
+        if not secret:
+            return self.send(503, "webhook not configured", "text/plain")
+        given = (self.headers.get("X-Patreon-Signature") or "").lower()
+        ok = hmac.compare_digest(hmac.new(secret.encode(), raw, hashlib.md5).hexdigest(), given)
+        event = self.headers.get("X-Patreon-Event", "")[:64]
+        try:
+            payload, member_id = service.parse_webhook(raw)
+        except ValueError:
+            return self.send(400, "bad json", "text/plain")
+        event_id = service.record_event(event, member_id, ok, raw.decode("utf-8", "replace"))
+        if not ok:
+            log.warning("webhook %s with a bad signature (event %s)", event_id, event)
+            return self.send(403, "bad signature", "text/plain")
+        if member_id:
+            service.jobs.put((event_id, event, member_id, payload))
+        self.send(200, "ok", "text/plain")
+
+    # ---------- customer page
+    def customer(self, token, form=None):
+        rows = store.query("SELECT pg.*, p.* FROM pages pg JOIN patrons p USING (member_id) WHERE pg.token=%s",
+                           (token,))
+        if not rows:
+            return self.send(404, page_html("Not found", "<h1>This link is not valid</h1>"
+                                            "<p class=muted>It may have been replaced by a newer link.</p>"))
+        p = rows[0]
+        store.execute("UPDATE pages SET last_viewed_at=UTC_TIMESTAMP() WHERE token=%s", (token,))
+        tier = service.tiers().get(p["tier_id"]) if p["tier_id"] else None
+        active = p["patron_status"] == "active_patron" and service.tenant_for(p["tier_id"])
+        tenant = service.tenant_for(p["tier_id"]) or p["tenant"]
+        email = p["account_email"] or p["email"]
+        found = accounts.lookup(tenant, email) if email else {"site": False, "broker_user": None}
+        message = ""
+
+        if form is not None and active and not found["site"]:
+            new_email = (form.get("email") or "").strip().lower()
+            pw, pw2 = form.get("password") or "", form.get("password2") or ""
+            if not EMAIL_RE.match(new_email) or len(new_email) > 200:
+                message = "Please enter a valid email address."
+            elif len(pw) < 8 or len(pw) > 128:
+                message = "The password must be 8 to 128 characters long."
+            elif pw != pw2:
+                message = "The passwords do not match."
+            else:
+                try:
+                    user = accounts.create(tenant, new_email, pw)
+                    store.execute("UPDATE pages SET account_email=%s, account_created_at=UTC_TIMESTAMP(), "
+                                  "tenant=%s WHERE token=%s", (new_email, tenant, token))
+                    log.info("account created for member %s on %s", p["member_id"], tenant)
+                    email, found = new_email, {"site": True, "broker_user": user}
+                except accounts.AccountError as err:
+                    site = config.TENANTS[tenant]["site"]
+                    message = (f"An account with this email already exists on {site}. Log in there, or use "
+                               f"'Forgot password' on its login page." if str(err) == "exists" else
+                               "This broker username is already taken. Please contact us on Patreon.")
+
+        status = STATUS_TEXT.get(p["patron_status"], p["patron_status"])
+        cls = {"Active": "ok", "Payment declined": "bad"}.get(status, "warn")
+        name = (p["full_name"] or "").split(" ")[0] or "there"
+        body = [f"<h1>Hi {e(name)}</h1><p class=muted>Your private MaQiaTTo page. Please don't share "
+                f"this link.</p>", "<section class=card><h2>Your membership</h2><dl>",
+                f"<dt>Tier</dt><dd>{e(tier['title']) if tier else '-'} "
+                f"{e(money(tier['amount_cents'])) + '/month' if tier else ''}</dd>",
+                f"<dt>Status</dt><dd class={cls}>{e(status)}</dd>"]
+        if p["next_charge_date"] and p["patron_status"] == "active_patron":
+            body.append(f"<dt>Next billing</dt><dd>{e(date(p['next_charge_date']))}</dd>")
+        body.append("</dl>" + pledge_notice(p) + "</section><section class=card><h2>Your broker account</h2>")
+        if p["patron_status"] == "declined_patron":
+            body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
+                        "payment method on Patreon to keep your access.</div>")
+        if found["site"] and found["broker_user"]:
+            body.append(account_block(tenant, found["broker_user"], email))
+        elif found["site"]:
+            body.append(f"<p>You already have a website account. Log in at "
+                        f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
+                        f"</a> to set up your broker login.</p>")
+        elif active:
+            t = config.TENANTS[tenant]
+            body.append(
+                f"<p>Create your account on the <b>{e(t['label'])}</b> (<code>{e(t['broker_host'])}</code>). "
+                f"The email and password log you in to the website and to the broker.</p>"
+                + (f"<div class='note bad'>{e(message)}</div>" if message else "") +
+                f"<form method=post><label for=email>Email</label><input id=email name=email type=email "
+                f"required maxlength=200 value='{e((form or {}).get('email') or p['email'] or '')}'>"
+                f"<label for=password>Password</label><input id=password name=password type=password "
+                f"required minlength=8 maxlength=128 autocomplete=new-password>"
+                f"<label for=password2>Repeat password</label><input id=password2 name=password2 "
+                f"type=password required minlength=8 maxlength=128 autocomplete=new-password>"
+                f"<button type=submit>Create my account</button></form>")
+        else:
+            body.append("<p>Your membership is not active, so no new account can be created here.</p>")
+        body.append("</section>")
+        self.send(200, page_html("Your MaQiaTTo membership", "".join(body)))
+
+    # ---------- admin
+    def admin_page(self):
+        known = service.tiers()
+        rows = store.query(
+            "SELECT p.*, pg.token, pg.tenant AS page_tenant, pg.last_viewed_at, pg.account_email, "
+            "pg.account_created_at FROM patrons p LEFT JOIN pages pg USING (member_id) "
+            "WHERE p.deleted=0 AND (p.patron_status IN ('active_patron','declined_patron') OR pg.token IS NOT NULL) "
+            "ORDER BY FIELD(p.patron_status,'active_patron','declined_patron','former_patron'), "
+            "p.entitled_cents DESC, p.pledge_start")
+        try:
+            hooks = patreon.webhooks()
+            hook = next((w["attributes"] for w in hooks if w["id"] == store.get_setting("webhook_id")), None)
+            hook_text = ("not registered" if not hook else
+                         f"{'PAUSED' if hook.get('paused') else 'active'}, "
+                         f"{hook.get('num_consecutive_times_failed') or 0} failures in a row, "
+                         f"last attempt {e(hook.get('last_attempted_at') or 'never')}")
+        except Exception as err:
+            hook_text = f"could not check ({e(err)})"
+        counts = store.query("SELECT patron_status s, COUNT(*) n FROM patrons WHERE deleted=0 GROUP BY 1")
+        summary = ", ".join(f"{STATUS_TEXT.get(c['s'], c['s'])}: {c['n']}" for c in counts)
+        out = [f"<h1>MaQiaTTo patrons</h1><p class=muted>Last full sync: {e(store.get_setting('last_sync', 'never'))}"
+               f" &middot; {e(summary)}<br>Webhook: {hook_text}</p>",
+               "<form method=post action=/patreon/admin/sync><button class=small>Sync now</button></form>",
+               "<section class=card><h2>Paying patrons and their pages</h2><div class=scroll><table>"
+               "<tr><th>Patron</th><th>Tier now</th><th>Next period</th><th>Status</th><th>Accounts</th>"
+               "<th>Private page</th></tr>"]
+        for r in rows:
+            tier = known.get(r["tier_id"]) or {}
+            nxt = ""
+            if r["patron_status"] == "active_patron" and (r["ending"] or (r["next_tier_id"]
+                                                                       and r["next_tier_id"] != r["tier_id"])):
+                t2 = known.get(r["next_tier_id"]) or {}
+                nxt = ("<span class=bad>ends</span>" if r["ending"] else
+                       f"<span class=warn>{e(t2.get('title', r['next_tier_id']))}</span>")
+                nxt += f"<br><span class=muted>{e(date(r['next_charge_date']))}</span>"
+            acc = []
+            for tenant in config.TENANTS:
+                try:
+                    f = accounts.lookup(tenant, r["account_email"] or r["email"])
+                except Exception:
+                    f = {"site": False, "broker_user": None}
+                if f["site"] or f["broker_user"]:
+                    acc.append(f"{e(tenant)}: {'site' if f['site'] else ''}{' + broker' if f['broker_user'] else ''}")
+            page = "-"
+            if r["token"]:
+                url = f"{config.PUBLIC_BASE}/p/{r['token']}"
+                state = ("account created " + date(r["account_created_at"]) if r["account_created_at"] else
+                         "opened " + date(r["last_viewed_at"]) if r["last_viewed_at"] else "not opened yet")
+                page = (f"<input class=link type=text readonly value='{e(url)}' onclick='this.select()'>"
+                        f"<br><span class=muted>{e(r['page_tenant'])} &middot; {e(state)}</span>"
+                        f"<form method=post action=/patreon/admin/newlink "
+                        f"onsubmit=\"return confirm('Replace this link? The old one stops working.')\">"
+                        f"<input type=hidden name=member_id value='{e(r['member_id'])}'>"
+                        f"<button class=small>New link</button></form>")
+            status = STATUS_TEXT.get(r["patron_status"], r["patron_status"])
+            out.append(
+                f"<tr><td>{e(r['full_name'])}<br><span class=muted>{e(r['email'])}</span><br>"
+                f"<span class=muted>since {e(date(r['pledge_start']))}</span></td>"
+                f"<td>{e(tier.get('title', '-'))}<br><span class=muted>{e(money(r['entitled_cents']))}</span></td>"
+                f"<td>{nxt}</td><td>{e(status)}<br><span class=muted>{e(r['last_charge_status'])} "
+                f"{e(date(r['last_charge_date']))}</span></td><td>{'<br>'.join(acc) or '-'}</td><td>{page}</td></tr>")
+        out.append("</table></div></section>")
+        events = store.query("SELECT ev.received_at, ev.event, ev.signature_ok, ev.processed, p.full_name "
+                             "FROM events ev LEFT JOIN patrons p USING (member_id) ORDER BY ev.id DESC LIMIT 15")
+        out.append("<section class=card><h2>Latest Patreon notifications</h2><div class=scroll><table>"
+                   "<tr><th>Received (UTC)</th><th>Event</th><th>Patron</th><th>Signature</th><th>Processed</th></tr>")
+        for ev in events:
+            out.append(f"<tr><td>{e(ev['received_at'])}</td><td>{e(ev['event'])}</td><td>{e(ev['full_name'])}</td>"
+                       f"<td>{'ok' if ev['signature_ok'] else '<span class=bad>bad</span>'}</td>"
+                       f"<td>{'yes' if ev['processed'] else 'no'}</td></tr>")
+        out.append("</table></div></section>")
+        return page_html("MaQiaTTo patrons", "".join(out), wide=True)
+
+
+def serve():
+    httpd = ThreadingHTTPServer(("0.0.0.0", config.LISTEN_PORT), Handler)
+    log.info("listening on :%d", config.LISTEN_PORT)
+    httpd.serve_forever()

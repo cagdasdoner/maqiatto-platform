@@ -14,6 +14,9 @@
 #   maqctl backup                        dump every tenant's MariaDB + Mongo data (keeps 7 days)
 #   maqctl add-ip <private-ip>           configure an extra private IP on eth0 (persistent)
 #   maqctl cron-install                  install the certsync/backup cron jobs
+#   maqctl control-init [patreon.env]    secrets + DB/Mongo users for the control service (Patreon)
+#   maqctl control-up                    build and (re)start the control service
+#   maqctl control-webhook               register the Patreon webhook (stores its secret)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -230,6 +233,49 @@ cmd_certsync() {
   done
 }
 
+CONTROL=(docker compose -f "$ROOT/control/compose.yml")
+control_var() { (set -a; . "$ROOT/control/secrets.env"; set +a; printf '%s' "${!1:-}"); }
+
+cmd_control_init() { # control-init [file with PATREON_* lines]; first run needs the file
+  local d="$ROOT/control" src="${1:-}" t db mdb roles=""
+  if [[ ! -f "$d/secrets.env" ]]; then
+    [[ -f "$src" ]] || die "first run: maqctl control-init <file with the PATREON_* keys>"
+    umask 077
+    local dbpw mpw; dbpw="$(rand)"; mpw="$(rand)"
+    {
+      printf 'CONTROL_DB_PASS=%s\n' "$dbpw"
+      printf 'CONTROL_MONGO_URI=mongodb://control:%s@mongo:27017/admin?authSource=admin\n' "$mpw"
+      printf 'CONTROL_MONGO_PASS=%s\n' "$mpw"
+      printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)"
+      tr -d '\r' < "$src" | grep -E '^PATREON_(CLIENT_ID|CLIENT_SECRET|CREATOR_ACCESS_TOKEN|CREATOR_REFRESH_TOKEN)='
+    } > "$d/secrets.env"
+    log "generated control/secrets.env"
+  fi
+  wait_healthy
+  local pw; pw="$(control_var CONTROL_DB_PASS)"
+  {
+    echo "CREATE DATABASE IF NOT EXISTS maqiatto_control CHARACTER SET utf8mb4;"
+    echo "CREATE USER IF NOT EXISTS 'control'@'%' IDENTIFIED BY '$pw';"
+    echo "ALTER USER 'control'@'%' IDENTIFIED BY '$pw';"
+    echo "GRANT ALL ON maqiatto_control.* TO 'control'@'%';"
+    for t in "$ROOT"/tenants/*/; do
+      t="$(basename "$t")"; [[ -f "$ROOT/tenants/$t/secrets.env" ]] || continue
+      db="$(tenant_var "$t" MQTT_DB)"
+      echo "GRANT SELECT, INSERT, DELETE ON \`$db\`.users TO 'control'@'%';"
+    done
+    echo "FLUSH PRIVILEGES;"
+  } | sql_root
+  for t in "$ROOT"/tenants/*/; do
+    t="$(basename "$t")"; [[ -f "$ROOT/tenants/$t/secrets.env" ]] || continue
+    mdb="$(tenant_var "$t" MONGO_DB)"; roles+="{role: 'readWrite', db: '$mdb'},"
+  done
+  mongo_root --eval "
+    var a = db.getSiblingDB('admin'), p = '$(control_var CONTROL_MONGO_PASS)', r = [${roles%,}];
+    if (a.getUser('control')) { a.updateUser('control', {pwd: p, roles: r}); }
+    else { a.createUser({user: 'control', pwd: p, roles: r}); }" >/dev/null
+  log "control service: MariaDB user, grants and Mongo user ready"
+}
+
 cmd_backup() {
   local stamp out d t db mdb
   stamp="$(date +%Y%m%d-%H%M)"; out="$BACKUP_DIR/$stamp"
@@ -242,6 +288,9 @@ cmd_backup() {
     "${CORE[@]}" exec -T mongo mongodump --quiet --archive --gzip --db "$mdb" \
       -u root -p "$(core_var MONGO_ROOT_PASSWORD)" --authenticationDatabase admin > "$out/mongo_$t.archive.gz"
   done
+  if [[ -f "$ROOT/control/secrets.env" ]]; then
+    "${CORE[@]}" exec -T mariadb mariadb-dump -uroot -p"$(core_var MARIADB_ROOT_PASSWORD)"       --single-transaction maqiatto_control | gzip > "$out/mysql_control.sql.gz"
+  fi
   find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
   log "backup written to $out"; ls -la "$out"
 }
@@ -267,5 +316,9 @@ case "$cmd" in
   backup)       cmd_backup ;;
   add-ip)       cmd_add_ip "$@" ;;
   cron-install) cmd_cron_install ;;
-  *) sed -n '2,19p' "$0"; exit 1 ;;
+  control-init) cmd_control_init "$@" ;;
+  control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
+                "${CONTROL[@]}" up -d --build ;;
+  control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
+  *) sed -n '2,22p' "$0"; exit 1 ;;
 esac
