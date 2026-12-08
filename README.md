@@ -71,8 +71,9 @@ CPU/memory limits and its own broker process. Tenants share one Docker network.
 - MQTT TLS (3883/4883) now presents a real Let's Encrypt RSA certificate. Clients that pinned the old
   self-signed `ca.crt` must switch to the system CA store. TLS 1.2+ is required.
 - Offline persistent sessions expire after 14 days (`persistent_client_expiration`); the old broker kept them forever.
-  Exception: sessions imported from the old brokers have no stored expiry, so they stay until purged. They
-  cause the "received null username" ACL log lines.
+  Sessions imported from the old brokers had no stored expiry and caused "received null username" ACL
+  log floods. On 2026-12-08 the ones that never reconnected (5,948 dedicated, 14,320 free) were cleared
+  by connecting once with each client id and a clean session; their ~140k queued messages were dropped.
 - Connection log messages are off by default (`CONNECTION_MESSAGES=false` in tenant.env).
 - The app no longer logs signup passwords.
 - Both brokers are served from N. Virginia (free was in Paris, dedicated in São Paulo).
