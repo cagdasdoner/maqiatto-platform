@@ -1,0 +1,9 @@
+{
+	# RSA keys: many MQTT/IoT TLS stacks (ESP8266 and similar) cannot do ECDSA.
+	key_type rsa2048
+	# Optional: uncomment and set a contact address for Let's Encrypt expiry notices.
+	# email you@example.com
+}
+
+# Each tenant contributes its own site block(s): tenants/<name>/site.caddy
+import /etc/caddy/tenants/*/site.caddy

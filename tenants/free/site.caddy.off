@@ -1,0 +1,17 @@
+# Enabled by scripts/migrate-free-to-br5.sh (maqctl site-enable free).
+maqiatto.com, www.maqiatto.com {
+	encode gzip
+	reverse_proxy free-web:8080
+}
+
+# Plain HTTP stays available for the websocket test client (it connects to ws://...:8883,
+# which browsers block from https pages) and the status widget; everything else -> HTTPS.
+http://maqiatto.com, http://www.maqiatto.com {
+	@plain path /webclient /webclient/* /status /status/*
+	handle @plain {
+		reverse_proxy free-web:8080
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}

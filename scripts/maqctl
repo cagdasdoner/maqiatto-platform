@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# maqctl - operate the MaQiaTTo container platform on this host. Run as root (sudo).
+#
+#   maqctl build                         build maqiatto/web and maqiatto/mosquitto images
+#   maqctl core-up [service...]          start shared core (caddy, mariadb, mongo)
+#   maqctl tenant-init <t>               create secrets, DB schema/users, mongo user, certs
+#   maqctl up|down|restart|ps|logs <t>   manage a tenant's containers
+#   maqctl import-mysql <t> <dump.sql[.gz]>             replace tenant MQTT schema from a dump
+#   maqctl import-mongo <t> <archive.gz> <source-db>    replace tenant web DB from mongodump archive
+#   maqctl import-mosquitto-db <t> <mosquitto.db>       load broker persistence (stops broker)
+#   maqctl site-enable|site-disable <t>  route the tenant's website through caddy
+#   maqctl certsync                      copy caddy certs into tenant brokers (restart on change)
+#   maqctl install-cert <t> <fullchain> <privkey>  seed a broker cert until caddy has its own
+#   maqctl backup                        dump every tenant's MariaDB + Mongo data (keeps 7 days)
+#   maqctl add-ip <private-ip>           configure an extra private IP on eth0 (persistent)
+#   maqctl cron-install                  install the certsync/backup cron jobs
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+CORE=(docker compose -f "$ROOT/core/compose.yml" --env-file "$ROOT/core/.env")
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/maqiatto}"
+
+die() { echo "maqctl: $*" >&2; exit 1; }
+log() { echo "[maqctl] $*"; }
+rand() { openssl rand -hex 24; }
+
+tenant_dir() {
+  local t="${1:-}"; [[ -n "$t" ]] || die "tenant name required"
+  [[ -f "$ROOT/tenants/$t/tenant.env" ]] || die "unknown tenant '$t' (no tenants/$t/tenant.env)"
+  echo "$ROOT/tenants/$t"
+}
+tenant_var() { # tenant_var <t> <VAR>
+  (set -a; . "$ROOT/tenants/$1/tenant.env"; set +a; printf '%s' "${!2:-}")
+}
+secret_var() { (set -a; . "$ROOT/tenants/$1/secrets.env"; set +a; printf '%s' "${!2:-}"); }
+core_var() { (set -a; . "$ROOT/core/.env"; set +a; printf '%s' "${!1:-}"); }
+
+tenant_compose() { # tenant_compose <t> <compose args...>
+  local t="$1"; shift
+  docker compose -p "mq-$t" --project-directory "$ROOT/tenant" \
+    --env-file "$ROOT/tenants/$t/tenant.env" -f "$ROOT/tenant/compose.yml" "$@"
+}
+
+sql_root() { "${CORE[@]}" exec -T mariadb mariadb -uroot -p"$(core_var MARIADB_ROOT_PASSWORD)" "$@"; }
+mongo_root() { # --eval only; never reads the caller's stdin
+  "${CORE[@]}" exec -T mongo mongo --quiet -u root -p "$(core_var MONGO_ROOT_PASSWORD)" \
+    --authenticationDatabase admin "$@" </dev/null
+}
+
+wait_healthy() { # wait for mariadb healthcheck and mongo ping
+  local i
+  for i in $(seq 1 60); do
+    if [[ "$(docker inspect -f '{{.State.Health.Status}}' "$("${CORE[@]}" ps -q mariadb)" 2>/dev/null)" == healthy ]] \
+       && mongo_root --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  die "core databases did not become ready"
+}
+
+check_bind_ip() { # refuse to start a tenant whose BIND_IP is not configured on this host
+  local ip; ip="$(tenant_var "$1" BIND_IP)"
+  [[ -z "$ip" ]] && return 0
+  ip -4 -o addr show | grep "inet $ip/" >/dev/null || die "BIND_IP $ip of tenant '$1' is not configured on this host (maqctl add-ip $ip)"
+}
+
+cmd_add_ip() { # persistent secondary private IP (assign it to the ENI in the EC2 console first)
+  local ip="${1:-}" dev prefix f=/etc/netplan/60-maqiatto-ips.yaml
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: add-ip <private-ip>"
+  dev="$(ip route show default | awk '{print $5; exit}')"
+  prefix="$(ip -4 -o addr show dev "$dev" | awk '{print $4; exit}' | cut -d/ -f2)"
+  ip -4 -o addr show dev "$dev" | grep "inet $ip/" >/dev/null || ip addr add "$ip/$prefix" dev "$dev"
+  # Extra file merged by netplan with cloud-init's DHCP config; applied at boot.
+  local addrs; addrs="$(ip -4 -o addr show dev "$dev" scope global | awk '!/dynamic/{print $4}' | paste -sd, -)"
+  cat > "$f" <<EOF
+network:
+  version: 2
+  ethernets:
+    $dev:
+      addresses: [$addrs]
+EOF
+  chmod 600 "$f"
+  log "$ip/$prefix on $dev (persisted in $f)"
+}
+
+cmd_install_cert() {
+  local t="$1" crt="${2:-}" key="${3:-}" d; d="$(tenant_dir "$t")"
+  [[ -f "$crt" && -f "$key" ]] || die "usage: install-cert <t> <fullchain.pem> <privkey.pem>"
+  mkdir -p "$d/certs"; chmod 700 "$d/certs"
+  install -m 0644 "$crt" "$d/certs/fullchain.pem"
+  install -m 0600 "$key" "$d/certs/privkey.pem"
+  log "installed certificate for $t: $(openssl x509 -noout -subject -enddate -in "$d/certs/fullchain.pem" | paste -sd' ' -)"
+}
+
+cmd_cron_install() {
+  cat > /etc/cron.d/maqiatto <<CRON
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Copy renewed Let's Encrypt certs from Caddy into the MQTT brokers (restarts a broker only when its cert changed)
+23 */6 * * * root $ROOT/scripts/maqctl certsync >> /var/log/maqiatto-cron.log 2>&1
+# Nightly MariaDB + Mongo dumps of every tenant, kept 7 days in $BACKUP_DIR
+41 2 * * * root $ROOT/scripts/maqctl backup >> /var/log/maqiatto-cron.log 2>&1
+CRON
+  log "installed /etc/cron.d/maqiatto"
+}
+
+cmd_build() {
+  docker build -t maqiatto/web:latest "$ROOT/app"
+  docker build -t maqiatto/mosquitto:latest "$ROOT/mosquitto"
+}
+
+cmd_core_up() {
+  if [[ ! -f "$ROOT/core/.env" ]]; then
+    umask 077
+    printf 'MARIADB_ROOT_PASSWORD=%s\nMONGO_ROOT_PASSWORD=%s\n' "$(rand)" "$(rand)" > "$ROOT/core/.env"
+    log "generated core/.env"
+  fi
+  mkdir -p "$ROOT/core/caddy-data"
+  "${CORE[@]}" up -d "$@"
+  wait_healthy
+}
+
+cmd_tenant_init() {
+  local t="$1" d; d="$(tenant_dir "$t")"
+  local db mdb; db="$(tenant_var "$t" MQTT_DB)"; mdb="$(tenant_var "$t" MONGO_DB)"
+  if [[ ! -f "$d/secrets.env" ]]; then
+    umask 077
+    local app_pw broker_pw mongo_pw
+    app_pw="$(rand)"; broker_pw="$(rand)"; mongo_pw="$(rand)"
+    cat > "$d/secrets.env" <<EOF
+MQTT_DB_PASS=$app_pw
+BROKER_DB_PASS=$broker_pw
+MONGO_PASS=$mongo_pw
+MONGODB_URI=mongodb://${t}_web:$mongo_pw@mongo:27017/$mdb?authSource=$mdb
+EOF
+    log "generated tenants/$t/secrets.env"
+  fi
+  [[ -f "$d/app.env" ]] || die "tenants/$t/app.env missing (copy the legacy app .env there)"
+  wait_healthy
+  log "provisioning MariaDB schema '$db' and users for '$t'"
+  sql_root <<EOF
+CREATE DATABASE IF NOT EXISTS \`$db\`;
+CREATE USER IF NOT EXISTS '${t}_app'@'%' IDENTIFIED BY '$(secret_var "$t" MQTT_DB_PASS)';
+ALTER USER '${t}_app'@'%' IDENTIFIED BY '$(secret_var "$t" MQTT_DB_PASS)';
+CREATE USER IF NOT EXISTS '${t}_broker'@'%' IDENTIFIED BY '$(secret_var "$t" BROKER_DB_PASS)';
+ALTER USER '${t}_broker'@'%' IDENTIFIED BY '$(secret_var "$t" BROKER_DB_PASS)';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`$db\`.* TO '${t}_app'@'%';
+GRANT SELECT ON \`$db\`.* TO '${t}_broker'@'%';
+FLUSH PRIVILEGES;
+EOF
+  log "provisioning Mongo database '$mdb' user for '$t'"
+  mongo_root --eval "
+    var d = db.getSiblingDB('$mdb'), u = '${t}_web', p = '$(secret_var "$t" MONGO_PASS)';
+    if (d.getUser(u)) { d.changeUserPassword(u, p); } else {
+      d.createUser({user: u, pwd: p, roles: [{role: 'readWrite', db: '$mdb'}]}); }" >/dev/null
+  mkdir -p "$d/certs"; chmod 700 "$d/certs"
+  certsync_tenant "$t" no
+}
+
+cmd_import_mysql() {
+  local t="$1" f="${2:-}"; tenant_dir "$t" >/dev/null; [[ -f "$f" ]] || die "dump file not found: $f"
+  local db; db="$(tenant_var "$t" MQTT_DB)"
+  log "replacing schema '$db' from $f"
+  sql_root -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`;"
+  if [[ "$f" == *.gz ]]; then gunzip -c "$f"; else cat "$f"; fi | sql_root "$db"
+  sql_root "$db" -e "SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM acls) AS acls;"
+}
+
+cmd_import_mongo() {
+  local t="$1" f="${2:-}" src="${3:-}"; tenant_dir "$t" >/dev/null
+  [[ -f "$f" && -n "$src" ]] || die "usage: import-mongo <t> <archive.gz> <source-db>"
+  local mdb; mdb="$(tenant_var "$t" MONGO_DB)"
+  log "replacing Mongo db '$mdb' from $f (source db '$src')"
+  "${CORE[@]}" exec -T mongo mongorestore --quiet --archive --gzip --drop \
+    -u root -p "$(core_var MONGO_ROOT_PASSWORD)" --authenticationDatabase admin \
+    --nsInclude "$src.*" --nsFrom "$src.*" --nsTo "$mdb.*" < "$f"
+  mongo_root --eval "var d=db.getSiblingDB('$mdb'); print('users', d.users.count(), 'sessions', d.sessions.count())"
+}
+
+cmd_import_mosquitto_db() {
+  local t="$1" f="${2:-}"; tenant_dir "$t" >/dev/null; [[ -f "$f" ]] || die "file not found: $f"
+  tenant_compose "$t" stop mosquitto >/dev/null 2>&1 || true
+  tenant_compose "$t" create mosquitto >/dev/null
+  local vol="mq-${t}_mosquitto-data"
+  docker run --rm -v "$vol":/data -v "$(readlink -f "$f")":/src/mosquitto.db:ro alpine:3.20 \
+    sh -c 'cp /src/mosquitto.db /data/mosquitto.db && chmod 0600 /data/mosquitto.db && ls -la /data'
+}
+
+cmd_site() { # cmd_site enable|disable <t>
+  local mode="$1" t="$2" d; d="$(tenant_dir "$t")"
+  if [[ "$mode" == enable ]]; then
+    [[ -f "$d/site.caddy" ]] || mv "$d/site.caddy.off" "$d/site.caddy"
+  else
+    [[ -f "$d/site.caddy.off" ]] || mv "$d/site.caddy" "$d/site.caddy.off"
+  fi
+  if [[ -n "$("${CORE[@]}" ps -q caddy 2>/dev/null)" ]]; then
+    "${CORE[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+  fi
+  log "site for '$t' ${mode}d"
+}
+
+certsync_tenant() { # certsync_tenant <t> <restart-on-change yes|no>
+  local t="$1" restart="${2:-yes}" d domain crt key
+  d="$(tenant_dir "$t")"; domain="$(tenant_var "$t" CERT_DOMAIN)"
+  mkdir -p "$d/certs"; chmod 700 "$d/certs"
+  crt="$(find "$ROOT/core/caddy-data/caddy/certificates" -path "*/$domain/$domain.crt" 2>/dev/null | head -1 || true)"
+  if [[ -n "$crt" ]]; then
+    key="${crt%.crt}.key"
+    if ! cmp -s "$crt" "$d/certs/fullchain.pem" || ! cmp -s "$key" "$d/certs/privkey.pem"; then
+      install -m 0644 "$crt" "$d/certs/fullchain.pem"
+      install -m 0600 "$key" "$d/certs/privkey.pem"
+      log "updated TLS certificate for $t ($domain)"
+      if [[ "$restart" == yes && -n "$(tenant_compose "$t" ps -q mosquitto 2>/dev/null)" ]]; then
+        tenant_compose "$t" restart mosquitto
+      fi
+    fi
+  elif [[ ! -f "$d/certs/fullchain.pem" ]]; then
+    # No certificate issued yet (e.g. DNS not switched): temporary self-signed placeholder
+    # so the TLS listeners can start. Replaced automatically once caddy has the real one.
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$domain" \
+      -keyout "$d/certs/privkey.pem" -out "$d/certs/fullchain.pem" 2>/dev/null
+    chmod 600 "$d/certs/privkey.pem"
+    log "created placeholder self-signed certificate for $t ($domain)"
+  fi
+}
+
+cmd_certsync() {
+  local d
+  for d in "$ROOT"/tenants/*/; do
+    [[ -f "$d/secrets.env" ]] && certsync_tenant "$(basename "$d")" yes
+  done
+}
+
+cmd_backup() {
+  local stamp out d t db mdb
+  stamp="$(date +%Y%m%d-%H%M)"; out="$BACKUP_DIR/$stamp"
+  mkdir -p "$out"; chmod 700 "$BACKUP_DIR"
+  for d in "$ROOT"/tenants/*/; do
+    t="$(basename "$d")"; [[ -f "$d/secrets.env" ]] || continue
+    db="$(tenant_var "$t" MQTT_DB)"; mdb="$(tenant_var "$t" MONGO_DB)"
+    "${CORE[@]}" exec -T mariadb mariadb-dump -uroot -p"$(core_var MARIADB_ROOT_PASSWORD)" \
+      --single-transaction "$db" | gzip > "$out/mysql_$t.sql.gz"
+    "${CORE[@]}" exec -T mongo mongodump --quiet --archive --gzip --db "$mdb" \
+      -u root -p "$(core_var MONGO_ROOT_PASSWORD)" --authenticationDatabase admin > "$out/mongo_$t.archive.gz"
+  done
+  find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
+  log "backup written to $out"; ls -la "$out"
+}
+
+[[ $EUID -eq 0 ]] || die "run as root (sudo)"
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  build)        cmd_build ;;
+  core-up)      cmd_core_up "$@" ;;
+  tenant-init)  cmd_tenant_init "$@" ;;
+  up)           tenant_dir "${1:-}" >/dev/null; check_bind_ip "$1"; tenant_compose "$1" up -d "${@:2}" ;;
+  down)         tenant_dir "${1:-}" >/dev/null; tenant_compose "$1" down "${@:2}" ;;
+  restart)      tenant_dir "${1:-}" >/dev/null; tenant_compose "$1" restart "${@:2}" ;;
+  ps)           tenant_dir "${1:-}" >/dev/null; tenant_compose "$1" ps ;;
+  logs)         tenant_dir "${1:-}" >/dev/null; tenant_compose "$1" logs --tail=100 "${@:2}" ;;
+  import-mysql) cmd_import_mysql "$@" ;;
+  import-mongo) cmd_import_mongo "$@" ;;
+  import-mosquitto-db) cmd_import_mosquitto_db "$@" ;;
+  site-enable)  cmd_site enable "$@" ;;
+  site-disable) cmd_site disable "$@" ;;
+  certsync)     cmd_certsync ;;
+  install-cert) cmd_install_cert "$@" ;;
+  backup)       cmd_backup ;;
+  add-ip)       cmd_add_ip "$@" ;;
+  cron-install) cmd_cron_install ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
+esac

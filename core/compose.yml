@@ -1,0 +1,64 @@
+# Shared layer for all MaQiaTTo tenants on this host:
+#   caddy   - HTTPS reverse proxy for every tenant's website + automatic Let's Encrypt certs
+#             (the same certs are synced into each tenant's broker for MQTT TLS)
+#   mariadb - one server, one schema + least-privilege users per tenant
+#   mongo   - one server, one database + user per tenant (website accounts / sessions)
+# Tenants run as separate compose projects (see ../tenant/compose.yml) on the same network.
+name: maqiatto-core
+
+services:
+  caddy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../tenants:/etc/caddy/tenants:ro
+      - ./caddy-data:/data
+      - caddy-config:/config
+    networks: [maqiatto]
+    mem_limit: 96m
+
+  mariadb:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set in core/.env}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./mariadb/low-mem.cnf:/etc/mysql/conf.d/low-mem.cnf:ro
+    networks: [maqiatto]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mongo:
+    # 4.4 on purpose: the app's MongoDB drivers (2.2 / 3.0) use wire-protocol opcodes
+    # that MongoDB 5.1+ removed.
+    image: mongo:4.4
+    restart: unless-stopped
+    # Small cache and small, non-preallocated journal files: this host has little RAM/disk.
+    command: ["--wiredTigerCacheSizeGB", "0.25",
+              "--wiredTigerEngineConfigString", "log=(prealloc=false,file_max=20MB)",
+              "--auth"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set in core/.env}
+    volumes:
+      - mongo-data:/data/db
+    networks: [maqiatto]
+    mem_limit: 384m
+
+networks:
+  maqiatto:
+    name: maqiatto
+
+volumes:
+  caddy-config:
+  mariadb-data:
+  mongo-data:

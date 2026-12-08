@@ -1,0 +1,9 @@
+.git
+.env
+node_modules
+nohup.out
+*.sql
+test
+uploads
+Dockerfile
+.dockerignore

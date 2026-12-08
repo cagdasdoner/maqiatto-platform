@@ -1,0 +1,46 @@
+extends layout-ads
+
+block content
+  h1 MaQiaTTo Broker Live!
+  p.lead A ready-to-use, online and free MQTT broker for IoT community. 
+  hr
+  .row
+    .col-sm-6
+      h2 Self Configuration
+      p See how to configure the broker with your own settings and topics.
+      p
+        a.btn.btn-default(href='/examples', role='button') View details »
+    .col-sm-6
+      h2 Simply Connect It
+      p MaQiaTTo provides several connection interfaces for your clients.
+      p
+        a.btn.btn-default(href='/connect', role='button') View details »
+    .col-sm-6
+      h2 Go Unlimited and Free
+      p You can use it now with unlimited user capabilities and messages for free.
+      p
+        a.btn.btn-default(href='/configure', role='button') View details »
+    .col-sm-6
+      h2 About the Tech
+      p Focus on MQTT client development, not server maintenance!
+      p
+        a.btn.btn-default(href='/about', role='button') View details »
+    .col-sm-6
+      h2 Status Report
+      p Instantly, you can monitor the service status of the system.
+      p
+        a.btn.btn-default(href='/monitor', role='button') View details »
+    .col-sm-6
+      h2 Web Client
+      p Use our web client to connect to any MQTT broker!
+      p
+        a.btn.btn-default(href='http://maqiatto.com/webclient', role='button' target='_blank') View details »
+    .col-sm-6
+      h2 Like it ?
+      if !dedicated
+        p Help us to deal with cloud and maintenance costs and unleash extra features!
+        p
+          a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
+      p Start following to keep updated!
+      p
+        a.twitter-follow-button(href='https://twitter.com/qia_t', data-show-screen-name='false', data-show-count='true', data-size='large')

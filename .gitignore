@@ -1,0 +1,20 @@
+# Secrets: never commit. Real values live only on the host (/opt/maqiatto/...).
+.env
+secrets.env
+app.env
+*.pem
+*.key
+*.ppk
+*.crt
+
+# Data dumps (contain users and password hashes)
+*.sql
+*.sql.gz
+*.archive.gz
+migration/
+
+# Build / runtime leftovers
+node_modules/
+nohup.out
+*.log
+app/uploads/

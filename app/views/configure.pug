@@ -1,0 +1,101 @@
+extends layout-ads
+
+block content
+
+  .page-header
+    h2 Broker Configuration 
+    hr
+    h3 Topic Management
+    if dedicated 
+      li Use # as multi-level wildcard to access for your topics. 
+    if !dedicated
+      li Notice your MQTT user name is a prefix for all topics. To get rid of prefixes and be able to use wildcards: 
+      a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
+    br
+    form.form-horizontal(action='/configure/update', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      .form-group
+        label.col-sm-3.control-label(for='topic') New Topic :
+        .col-sm-7
+          .input-box
+            span #{usertopicprefix}
+            input(name='topic', id='topic')
+            
+      .form-group
+        .col-sm-offset-3.col-sm-4
+          button.btn.btn.btn-primary(type='submit')
+            i.fas.fa-plus.fa-sm
+            | Add Topic
+
+    li Available Topics :
+    ul
+      for acl in topics
+        form.form-horizontal(action='/configure/deleteTopic', method='POST')
+          input(type='hidden', name='_csrf', value=_csrf)
+          li #[strong #{acl.topic}] &nbsp&nbsp&nbsp
+            button.btn.btn.btn-danger(type='submit' name='topic' id='topic' value=acl.topic)
+              i.col-xs-3.fas.fa-trash-alt.fa-xs
+    hr
+    h3 User Management
+    if !dedicated
+      li Username for your MQTT connection is : #[strong #{username}]. To change it:
+      a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
+    else
+      li Username for your MQTT connection is : #[strong #{username}] 
+    br
+    form.form-horizontal(action='/configure/updateUser', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      .form-group
+        label.col-sm-3.control-label(for='username') MQTT Username :
+        .col-sm-7
+          .input-box
+            if !dedicated
+              input(value=username, name='username', id='username', disabled)
+            if dedicated
+              input(value=username, name='username', id='username')
+      .form-group
+        .col-sm-offset-3.col-sm-4
+          if !dedicated
+            button.btn.btn.btn-primary.disabled(type='submit')
+              i.fas.fa-pencil-alt.fa-sm Change Username
+          if dedicated
+            button.btn.btn.btn-primary(type='submit')
+              i.fas.fa-pencil-alt.fa-sm Change Username
+
+    li Your default MQTT Broker password will be the same with the one that you've already logged in to this system.
+    br
+    form.form-horizontal(action='/configure/updatePassword', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      .form-group
+        label.col-sm-3.control-label(for='password') New MQTT Password :
+        .col-sm-7
+          .input-box
+            input(type='password', name='password', id='password')
+            
+      .form-group
+        .col-sm-offset-3.col-sm-4
+          button.btn.btn.btn-primary(type='submit')
+            i.fas.fa-pencil-alt.fa-sm Change Password
+    hr
+    h3 Port Management
+    form.form-horizontal(action='/configure/updatePorts', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      .form-group
+          label.col-sm-3.control-label(for='porttcp') MQTT TCP Port :
+          .col-sm-7
+            .input-box
+              input(value=broker.tcpPort, name='porttcp', id='porttcp', disabled)
+      .form-group
+          label.col-sm-3.control-label(for='portsecuresock') Secure MQTT over TLS/SSL:
+          .col-sm-5
+            .input-box
+              input(value=broker.tlsPort, name='portsecuresock', id='portsecuresock', disabled)
+            .label Let's Encrypt certificate: use your system CA store
+            if !dedicated
+              .a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
+
+      .form-group
+          label.col-sm-3.control-label(for='portwebsock') MQTT over Websocket Port :
+          .col-sm-7
+            .input-box
+              input(value=broker.wsPort, name='portwebsock', id='portwebsock', disabled)

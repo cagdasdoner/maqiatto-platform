@@ -1,0 +1,13 @@
+extends layout
+block content
+  .page-header
+    h3 Feature List
+    hr
+    li Only one MQTT user is available for each user and it is your registered e-mail address.
+    li Currently topics start with MQTT user name (registered e-mail address) as a prefix.
+    li After virtualization, each user will have his/her own working container.
+    li All topics have both R/W permissions.
+    li Port numbers are fixed for each user and they are #{broker.tcpPort} for TCP and #{broker.wsPort} for Websocket. 
+    li TLS is supported on port #{broker.tlsPort} (MQTT) and #{broker.wssPort} (Websocket).
+    li Created topics are not able to be removed. 
+    li Google and FB login will be activated soon.

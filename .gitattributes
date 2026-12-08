@@ -1,0 +1,10 @@
+# Scripts and configs run on Linux: keep LF line endings on every checkout.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary

@@ -1,0 +1,69 @@
+# Rendered by entrypoint.sh at container start. Container ports are fixed; the host ports
+# each tenant is published on are set in its tenant.env.
+
+per_listener_settings false
+allow_anonymous false
+user mosquitto
+
+# MQTT over TCP
+listener 1883
+# MQTT over Websocket
+listener 8883
+protocol websockets
+# MQTT over TLS (Let's Encrypt certificate, synced from Caddy by maqctl certsync)
+listener 3883
+certfile /mosquitto/certs/fullchain.pem
+keyfile /mosquitto/certs/privkey.pem
+# MQTT over secure Websocket
+listener 4883
+protocol websockets
+certfile /mosquitto/certs/fullchain.pem
+keyfile /mosquitto/certs/privkey.pem
+
+persistence true
+persistence_location /var/lib/mosquitto/
+persistence_file mosquitto.db
+autosave_interval 300
+# Forget persistent sessions of clients that have been offline for two weeks (the old
+# broker kept them forever; sessions restored from its 1.6 database have no username, so
+# every message routed to them fails the ACL check until the client reconnects).
+persistent_client_expiration 14d
+
+log_dest stdout
+log_type error
+log_type warning
+log_timestamp true
+log_timestamp_format %Y-%m-%dT%H:%M:%S
+connection_messages @CONNECTION_MESSAGES@
+
+# --- Authentication / ACL: mosquitto-go-auth against the tenant's MariaDB schema ---
+auth_plugin /mosquitto/go-auth.so
+auth_opt_backends mysql
+auth_opt_log_level warn
+auth_opt_log_dest stdout
+
+auth_opt_hasher pbkdf2
+auth_opt_hasher_algorithm sha256
+auth_opt_hasher_iterations 901
+auth_opt_hasher_keylen 24
+auth_opt_hasher_salt_size 12
+# The salt segment is the base64 *text* used as raw bytes (how the app/auth-plug hash it).
+auth_opt_hasher_salt_encoding utf-8
+
+auth_opt_mysql_host @DB_HOST@
+auth_opt_mysql_port @DB_PORT@
+auth_opt_mysql_dbname @MQTT_DB@
+auth_opt_mysql_user @BROKER_DB_USER@
+auth_opt_mysql_password @BROKER_DB_PASS@
+auth_opt_mysql_allow_native_passwords true
+auth_opt_mysql_connect_tries -1
+auth_opt_mysql_userquery SELECT pw FROM users WHERE username = ? LIMIT 1
+auth_opt_mysql_superquery SELECT COUNT(*) FROM users WHERE username = ? AND super = 1
+# go-auth binds (username, access). The legacy plug ignored rw, so access is accepted for
+# any listed topic; "? > 0" only consumes the second parameter.
+auth_opt_mysql_aclquery SELECT topic FROM acls WHERE username = ? AND ? > 0
+
+# Cache OFF: go-auth 3.0.0's go-cache store panics under load (nil pointer in
+# ttlcache Item.Value via cache.checkRecord) and kills the broker. Every check goes to
+# MariaDB instead; users(username) and acls(username,topic) are indexed, so this is cheap.
+auth_opt_cache false

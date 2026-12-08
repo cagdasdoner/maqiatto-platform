@@ -1,0 +1,56 @@
+MaQiaTTo IoT Platform - Backend Installation
+
+Install NodeJS:
+curl https://raw.githubusercontent.com/creationix/nvm/master/install.sh | bash
+. ~/.nvm/nvm.sh
+nvm install v8.11.3
+sudo ln -s /home/ubuntu/.nvm/versions/node/v14.4.0/bin/node /usr/bin/
+sudo ln -s /home/ubuntu/.nvm/versions/node/v14.4.0/bin/npm /usr/bin/
+sudo ln -s /home/ubuntu/.nvm/versions/node/v14.4.0/bin/nodemon /usr/bin/
+
+Get MaQiaTTo source and install necessary libraries:
+git clone https://Cadominna@bitbucket.org/Cadominna/maqiatto.git
+npm install
+npm install nodemon -g
+Follow maqiatto/broker/README.md to install MQTT stuff.
+
+Copy Let's Encrypt certificates to new server:
+sudo tar zpcvf backup_etc-letsencrypt.tar.gz /etc/letsencrypt/
+Get tarball with scp to new server and untar:
+sudo tar zxvf backup_etc-letsencrypt.tar.gz -C /
+
+MySQL replication:
+mysqldump -u root -p mqttuserinteraction > mqttuserdb1306.sql
+Change root password in new server:
+sudo mysql -u root -p
+"root"
+mysql> use mysql;
+​mysql> update user set authentication_string=password('mqtt123to456') where user='root';
+​mysql> ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'mqtt123to456';
+​mysql> flush privileges;
+​mysql> CREATE DATABASE mqttuserinteraction;
+​mysql> quit
+Restart mysqld:
+sudo systemctl stop mysql
+sudo systemctl start mysql
+sudo mysql -u root -p mqttuserinteraction < mqttuserdb1306.sql
+
+Install MongoDB:
+sudo apt-get install mongodb-server mongodb-server-core mongodb-clients mongodb-dev
+Arrange configs after installation.
+
+MongoDB replication:
+Check config file: /etc/mongod.conf.
+Disable journaling.
+mongodump -> Dumps under dump/ directory
+mongorestore dump/ -> Fetchs from dump/ directory.
+
+Increasing system socket count:
+# nano /etc/sysctl.conf
+fs.file-max = 2097152
+# nano /etc/security/limits.conf
+*                soft    nofile          65536
+*                hard    nofile          1048576
+root             hard    nofile          1048576
+root             soft    nofile          65536
+

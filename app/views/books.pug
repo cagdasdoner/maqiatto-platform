@@ -1,0 +1,20 @@
+extends layout
+
+block content
+  .page-header
+    h3 All Books
+    form.form-horizontal(id='book-form', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      .form-group
+        label.col-sm-3.control-label(for='name') Name
+        .col-sm-7
+          input.form-control(type='name', name='name', id='name', placeholder='Name', autofocus, required)
+      .form-group
+        .col-sm-offset-3.col-sm-7
+          button.btn.btn-success(type='submit')
+            i.fas.fa-user-plus.fa-sm
+            | AddBook
+
+  ul
+    for book in books
+      li= book.name

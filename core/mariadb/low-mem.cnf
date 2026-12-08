@@ -1,0 +1,11 @@
+[mysqld]
+# Small host (1 GB RAM shared by everything): keep MariaDB's footprint modest.
+innodb_buffer_pool_size = 64M
+innodb_log_file_size = 32M
+performance_schema = OFF
+max_connections = 100
+key_buffer_size = 8M
+table_open_cache = 256
+skip_name_resolve = ON
+character_set_server = utf8mb4
+collation_server = utf8mb4_general_ci

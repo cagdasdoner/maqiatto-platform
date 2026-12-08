@@ -1,0 +1,78 @@
+# MaQiaTTo container platform
+
+Runs several isolated MQTT brokers ("tenants") on one host. Today: **free** (maqiatto.com) and
+**dedicated** (br5.maqiatto.com) on the shared EC2 host **i-0e7c3f2257850e731** (us-east-1, t3.small,
+Ubuntu 24.04, SSH key `maqiattoAWST3Small.pem`), deployed at `/opt/maqiatto`; `maqctl` is on the
+PATH there (`sudo maqctl ...`).
+
+Both tenants use the standard ports. Each binds them on its own private IP (`BIND_IP` in
+`tenant.env`) with its own Elastic IP and DNS name. Future customers do not need more IPs: TLS
+and WebSocket connections can be routed by host name; plain MQTT gets a per-customer port.
+
+```
+                 :80/:443                          per-tenant host ports
+ internet ──► caddy (TLS, auto Let's Encrypt) ─► <t>-web:8080      <t>-mosquitto ◄── MQTT clients
+                     │ certs synced by maqctl certsync ───────────────────┘
+                     │
+   shared core:  mariadb (schema + 2 users per tenant)   mongo (db + user per tenant)
+```
+
+| Tenant | Website | Private IP → public IP | MQTT / WS / MQTTS / WSS | MariaDB schema | Mongo DB |
+|---|---|---|---|---|---|
+| dedicated | br5.maqiatto.com | 172.31.18.47 (primary) → 52.1.233.201 | 1883 / 8883 / 3883 / 4883 | mqtt_dedicated | maqiatto_dedicated |
+| free | maqiatto.com, www | 172.31.27.13 (secondary) → 52.22.201.156 | 1883 / 8883 / 3883 / 4883 | mqtt_free | maqiatto_free |
+
+## Layout
+- `app/` – the web app (hackathon-starter fork), one image for every tenant. Behaviour differences are env flags
+  (`RUN_DEDICATED`, `SHOW_SIGNUP`, `SHOW_BROKER_STATS`, public host/ports).
+- `mosquitto/` – mosquitto 2.0.18 + mosquitto-go-auth (MySQL backend, reads the existing `PBKDF2$sha256$901$…` hashes).
+- `core/` – caddy, mariadb 10.11, mongo 4.4 (4.4 because the app's Mongo drivers need the legacy wire protocol).
+- `tenant/compose.yml` – template for one tenant (broker + web), started as compose project `mq-<tenant>`.
+- `tenants/<name>/` – `tenant.env` (ports, limits, flags), `site.caddy`; generated on the server and git-ignored:
+  `secrets.env`, `app.env` (legacy mail/OAuth keys), `certs/`.
+
+## Day-to-day
+```
+sudo maqctl ps free                 # status
+sudo maqctl logs free mosquitto     # last 100 log lines
+sudo maqctl restart free web
+sudo maqctl backup                  # also runs nightly (02:41), kept 7 days in /var/backups/maqiatto
+sudo maqctl certsync                # also runs every 6 h; restarts a broker only when its cert changed
+```
+Deploying code changes: copy the changed files to `/opt/maqiatto/...`, `sudo maqctl build`, `sudo maqctl up <t>`.
+
+## Adding a tenant (e.g. a paying customer with their own broker)
+1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,
+   and either a free `BIND_IP` (new private IP, see "Extra IP" below) or a unique set of ports).
+2. Put the app settings in `tenants/<name>/app.env` (at minimum `SESSION_SECRET`).
+3. `sudo maqctl tenant-init <name>` → `sudo maqctl up <name>` → open the ports in the security group.
+4. For a website: DNS → this host, `site.caddy.off` → adjust host name → `sudo maqctl site-enable <name>`.
+
+Each tenant gets its own MariaDB users (app: read/write, broker: read-only) and Mongo user, its own
+CPU/memory limits and its own broker process. Tenants share one Docker network.
+
+## Extra IP for a tenant
+1. EC2 console (us-east-1) → the instance → Actions → Networking → Manage IP addresses → eth0 →
+   Assign new IP address (leave it automatic) → Save. Note the new private IP.
+2. Elastic IPs → Allocate → Associate → Instance = this host (i-0e7c3f2257850e731), Private IP = the new one.
+3. On the host: `sudo maqctl add-ip <private-ip>` (configures it now and at boot), put it in
+   `BIND_IP=` of the tenant, `sudo maqctl up <tenant>`.
+
+## Migration history (done)
+- 2026-11-12: dedicated (11:47 UTC) and free (11:53 UTC) moved from their legacy servers (br5 in
+  sa-east-1, the old free host in eu-west-3) to this host. DNS: br5.maqiatto.com -> 52.1.233.201,
+  maqiatto.com and www -> 52.22.201.156. The old servers forwarded client ports here until 20:18 UTC.
+- 2026-11-13: both legacy servers and their AWS accounts closed. The one-off migration and rollback
+  scripts were removed; there is no rollback target any more.
+- The original exports from the legacy databases are kept in `/opt/maqiatto/migration/<tenant>-<stamp>/`.
+- Test suite: `sudo /opt/maqiatto/scripts/e2e.sh <tenant>` (needs the tenant running).
+
+## Behaviour changes vs. the old servers
+- MQTT TLS (3883/4883) now presents a real Let's Encrypt RSA certificate. Clients that pinned the old
+  self-signed `ca.crt` must switch to the system CA store. TLS 1.2+ is required.
+- Offline persistent sessions expire after 14 days (`persistent_client_expiration`); the old broker kept them forever.
+  Exception: sessions imported from the old brokers have no stored expiry, so they stay until purged. They
+  cause the "received null username" ACL log lines.
+- Connection log messages are off by default (`CONNECTION_MESSAGES=false` in tenant.env).
+- The app no longer logs signup passwords.
+- Both brokers are served from N. Virginia (free was in Paris, dedicated in São Paulo).

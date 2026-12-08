@@ -1,0 +1,24 @@
+extends layout
+block content
+  .page-header
+    h3 Broker Status
+    hr
+    div
+    if result.stat == 'UP' 
+      p Broker is       : #[strong #{result.stat}] 
+      if showBrokerStats
+        p Bytes Sent      : #[strong #{result.sent}] 
+        p Bytes Recv      : #[strong #{result.recv}] 
+        p Clients         : #[strong #{result.clis}]
+      p Host            : #[strong #{broker.host}]
+      p TCP Port        : #[strong #{broker.tcpPort}]
+      p Secure TCP Port : #[strong #{broker.tlsPort}]
+      p Websock Port    : #[strong #{broker.wsPort}]
+      p Secure Websock  : #[strong #{broker.wssPort}]
+    else 
+      p Broker is : #[strong under MAINTENANCE!]
+    hr
+    h3 Server Status
+    hr
+    iframe(width="100%" height="800" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" src="/status")
+    hr
