@@ -17,6 +17,7 @@
 #   maqctl control-init [patreon.env]    secrets + DB/Mongo users for the control service (Patreon)
 #   maqctl control-up                    build and (re)start the control service
 #   maqctl control-webhook               register the Patreon webhook (stores its secret)
+#   maqctl perk <t> list|add <user>|del <user>   manual "no topic prefix" perks (ACL_MODE=prefix)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -44,6 +45,14 @@ tenant_compose() { # tenant_compose <t> <compose args...>
     --env-file "$ROOT/tenants/$t/tenant.env" -f "$ROOT/tenant/compose.yml" "$@"
 }
 
+# Users whose topics outside "<username>/" the broker honours when ACL_MODE=prefix. Rows with
+# source='patreon' are kept in step with Patreon by the control service; 'manual' rows are not.
+perks_sql() { # perks_sql <db>
+  echo "CREATE TABLE IF NOT EXISTS \`$1\`.perks (username VARCHAR(255) NOT NULL PRIMARY KEY,"
+  echo "  source VARCHAR(16) NOT NULL DEFAULT 'manual', member_id VARCHAR(64) NULL,"
+  echo "  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)"
+  echo "  DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;"
+}
 sql_root() { "${CORE[@]}" exec -T mariadb mariadb -uroot -p"$(core_var MARIADB_ROOT_PASSWORD)" "$@"; }
 mongo_root() { # --eval only; never reads the caller's stdin
   "${CORE[@]}" exec -T mongo mongo --quiet -u root -p "$(core_var MONGO_ROOT_PASSWORD)" \
@@ -148,6 +157,7 @@ CREATE USER IF NOT EXISTS '${t}_broker'@'%' IDENTIFIED BY '$(secret_var "$t" BRO
 ALTER USER '${t}_broker'@'%' IDENTIFIED BY '$(secret_var "$t" BROKER_DB_PASS)';
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`$db\`.* TO '${t}_app'@'%';
 GRANT SELECT ON \`$db\`.* TO '${t}_broker'@'%';
+$(perks_sql "$db")
 FLUSH PRIVILEGES;
 EOF
   log "provisioning Mongo database '$mdb' user for '$t'"
@@ -236,6 +246,20 @@ cmd_certsync() {
 CONTROL=(docker compose -f "$ROOT/control/compose.yml")
 control_var() { (set -a; . "$ROOT/control/secrets.env"; set +a; printf '%s' "${!1:-}"); }
 
+cmd_perk() { # perk <t> list | add <user> | del <user>
+  local t="${1:-}" op="${2:-list}" u="${3:-}" db; tenant_dir "$t" >/dev/null
+  db="$(tenant_var "$t" MQTT_DB)"
+  [[ "$op" == list || -n "$u" ]] || die "usage: maqctl perk <t> add|del <username>"
+  [[ "$op" == list || "$u" =~ ^[A-Za-z0-9._@+-]+$ ]] || die "username has unsupported characters"
+  case "$op" in
+    list) sql_root "$db" -e "SELECT username, source, member_id, updated_at FROM perks ORDER BY source, username;" ;;
+    add)  sql_root "$db" -e "INSERT INTO perks (username, source) VALUES ('$u', 'manual')
+                             ON DUPLICATE KEY UPDATE source='manual', member_id=NULL;" ;;
+    del)  sql_root "$db" -e "DELETE FROM perks WHERE username='$u';" ;;
+    *)    die "usage: maqctl perk <t> list|add <user>|del <user>" ;;
+  esac
+}
+
 cmd_control_init() { # control-init [file with PATREON_* lines]; first run needs the file
   local d="$ROOT/control" src="${1:-}" t db mdb roles=""
   if [[ ! -f "$d/secrets.env" ]]; then
@@ -262,6 +286,8 @@ cmd_control_init() { # control-init [file with PATREON_* lines]; first run needs
       t="$(basename "$t")"; [[ -f "$ROOT/tenants/$t/secrets.env" ]] || continue
       db="$(tenant_var "$t" MQTT_DB)"
       echo "GRANT SELECT, INSERT, DELETE ON \`$db\`.users TO 'control'@'%';"
+      perks_sql "$db"
+      echo "GRANT SELECT, INSERT, UPDATE, DELETE ON \`$db\`.perks TO 'control'@'%';"
     done
     echo "FLUSH PRIVILEGES;"
   } | sql_root
@@ -317,8 +343,9 @@ case "$cmd" in
   add-ip)       cmd_add_ip "$@" ;;
   cron-install) cmd_cron_install ;;
   control-init) cmd_control_init "$@" ;;
+  perk)         cmd_perk "$@" ;;
   control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
                 "${CONTROL[@]}" up -d --build ;;
   control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
-  *) sed -n '2,22p' "$0"; exit 1 ;;
+  *) sed -n '2,23p' "$0"; exit 1 ;;
 esac

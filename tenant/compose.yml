@@ -13,6 +13,7 @@ services:
       MQTT_DB: ${MQTT_DB}
       BROKER_DB_USER: ${TENANT}_broker
       CONNECTION_MESSAGES: ${CONNECTION_MESSAGES:-false}
+      ACL_MODE: ${ACL_MODE:-open}
     # BIND_IP lets several tenants use the standard ports on one host, each on its own
     # (Elastic) IP address. Empty = all addresses.
     ports:

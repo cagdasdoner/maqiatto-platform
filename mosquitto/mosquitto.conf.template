@@ -60,8 +60,10 @@ auth_opt_mysql_connect_tries -1
 auth_opt_mysql_userquery SELECT pw FROM users WHERE username = ? LIMIT 1
 auth_opt_mysql_superquery SELECT COUNT(*) FROM users WHERE username = ? AND super = 1
 # go-auth binds (username, access). The legacy plug ignored rw, so access is accepted for
-# any listed topic; "? > 0" only consumes the second parameter.
-auth_opt_mysql_aclquery SELECT topic FROM acls WHERE username = ? AND ? > 0
+# any listed topic; "? > 0" only consumes the second parameter. The query depends on the
+# tenant's ACL_MODE (see entrypoint.sh): "prefix" honours topics outside "<username>/" only
+# for users in the perks table (the Patreon "no prefix" perk on the free broker).
+auth_opt_mysql_aclquery @ACL_QUERY@
 
 # Cache OFF: go-auth 3.0.0's go-cache store panics under load (nil pointer in
 # ttlcache Item.Value via cache.checkRecord) and kills the broker. Every check goes to

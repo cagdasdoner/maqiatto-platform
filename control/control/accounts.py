@@ -46,6 +46,31 @@ def lookup(tenant, email):
     return {"site": bool(doc), "broker_user": rows[0]["username"] if rows else None}
 
 
+def verify(tenant, email, password):
+    """Check a website login (bcrypt, as the web app stores it) -> the account's broker username."""
+    t = config.TENANTS[tenant]
+    email = (email or "").strip().lower()
+    doc = mongo()[t["mongo_db"]]["users"].find_one({"email": email}, {"password": 1, "brokerUser": 1})
+    stored = (doc or {}).get("password") or ""
+    try:
+        ok = bool(stored) and bcrypt.checkpw(password.encode(), stored.encode())
+    except ValueError:
+        ok = False
+    if not ok:
+        raise AccountError("bad-login")
+    found = lookup(tenant, email)
+    if not found["broker_user"]:
+        raise AccountError("no-broker-user")
+    return found["broker_user"]
+
+
+def perks(tenant):
+    """{lowercased username: row} of the tenant's perks table (users exempt from the topic prefix)."""
+    db = config.TENANTS[tenant]["mqtt_db"]
+    return {r["username"].lower(): r for r in
+            store.query(f"SELECT username, source, member_id FROM `{db}`.perks")}
+
+
 def create(tenant, email, password):
     """Create the website account and the broker login (username = email, changeable on the site)."""
     t = config.TENANTS[tenant]

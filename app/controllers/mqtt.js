@@ -26,10 +26,68 @@ var ACL = bookshelf.Model.extend({
 });
 
 /**
+ * Patreon perk on the free broker: topics without the "<email>/" prefix. The control service
+ * keeps the perks table in step with Patreon, and the broker (ACL_MODE=prefix) only honours
+ * unprefixed topics of users listed there.
+ */
+function hasNoPrefixPerk(username) {
+  if (process.env.RUN_DEDICATED == "yes" || !username) { return Promise.resolve(false); }
+  return knex('perks').where('username', username).first('username')
+    .then(function (row) { return !!row; })
+    .catch(function (err) {
+      console.log("Perk lookup failed: " + err.message);
+      return false;
+    });
+}
+
+function userError(msg) {
+  var err = new Error(msg);
+  err.userMessage = msg;
+  return err;
+}
+
+// MQTT filter syntax: '#' only alone as the last level, '+' only alone as a whole level.
+function topicProblem(topic) {
+  if (!topic) { return 'Please enter a topic.'; }
+  if (topic.length > 200) { return 'A topic can be at most 200 characters long.'; }
+  var levels = topic.split('/');
+  for (var i = 0; i < levels.length; i++) {
+    if (levels[i].indexOf('#') >= 0 && (levels[i] !== '#' || i !== levels.length - 1)) {
+      return "'#' can only be used alone as the last level, for example home/#.";
+    }
+    if (levels[i].indexOf('+') >= 0 && levels[i] !== '+') {
+      return "'+' can only be used alone as a whole level, for example home/+/temperature.";
+    }
+  }
+  return null;
+}
+
+// An unprefixed topic must not reach into other users' topics: its first level is a literal
+// that isn't an email prefix or a broker topic, and no other user uses it yet.
+function unprefixedTopic(raw, user) {
+  var first = raw.split('/')[0];
+  if (first.toLowerCase() === String(user.email).toLowerCase()) { return Promise.resolve(raw); }
+  if (!first) { return Promise.reject(userError('A topic cannot start with /.')); }
+  if (first === '#' || first === '+') {
+    return Promise.reject(userError("The first level cannot be a wildcard, because it would match other users' topics. Use it further down, for example home/#."));
+  }
+  if (first.charAt(0) === '$') { return Promise.reject(userError("Topics starting with '$' are reserved for the broker.")); }
+  if (first.indexOf('@') >= 0) { return Promise.reject(userError("The first level cannot contain '@'.")); }
+  return knex('acls').whereNot('username', user.brokerUser)
+    .andWhereRaw("SUBSTRING_INDEX(topic, '/', 1) = ?", [first]).first('id')
+    .then(function (taken) {
+      if (taken) {
+        throw userError("'" + first + "' is already used by another user. Please choose a different first level.");
+      }
+      return raw;
+    });
+}
+
+/**
  * GET /configure
  * Broker page.
  */
-exports.getConfigure = (req, res) => {
+exports.getConfigure = (req, res, next) => {
     WebUser.findById(req.user.id, (err, user) => {
       if (err) { return next(err); }
       var prefix = user.email + "/";
@@ -49,26 +107,29 @@ exports.getConfigure = (req, res) => {
         });
         console.log("Invalid broker username detected.");
       }
-      var pageObj = {
-        title: 'Broker Configuration',
-        username : user.brokerUser,
-        usertopicprefix : prefix,
-        topics : "",
-        dedicated : dedicated
-      };
-      ACL.where('username', user.brokerUser).fetchAll()
-      .then(function(result) {
-        pageObj.topics = result.toJSON();
-        res.render('configure', pageObj);
-      })
-      .catch(function (err) {
-        console.log("Error on ACL gathering.");
-        if (process.env.RUN_LOCAL == "yes") {
-          pageObj.usertopicprefix = "";
+      hasNoPrefixPerk(user.brokerUser).then(function (perk) {
+        var pageObj = {
+          title: 'Broker Configuration',
+          username : user.brokerUser,
+          usertopicprefix : perk ? "" : prefix,
+          topics : "",
+          dedicated : dedicated,
+          perk : perk
+        };
+        ACL.where('username', user.brokerUser).fetchAll()
+        .then(function(result) {
+          pageObj.topics = result.toJSON();
           res.render('configure', pageObj);
-        } else {
-          res.redirect('/configure');
-        }
+        })
+        .catch(function (err) {
+          console.log("Error on ACL gathering.");
+          if (process.env.RUN_LOCAL == "yes") {
+            pageObj.usertopicprefix = "";
+            res.render('configure', pageObj);
+          } else {
+            res.redirect('/configure');
+          }
+        });
       });
     });
   };
@@ -89,23 +150,36 @@ exports.postConfigureBroker = (req, res, next) => {
   
     WebUser.findById(req.user.id, (err, user) => {
       if (err) { return next(err); }
-      var topic = user.email + "/" + req.body.topic;
-      if (process.env.RUN_DEDICATED == "yes") {
-        topic = req.body.topic;
+      var raw = String(req.body.topic || '').trim();
+      var problem = topicProblem(raw);
+      if (problem) {
+        req.flash('errors', { msg: problem });
+        return res.redirect('/configure');
       }
-      ACL.forge(
-        {username : user.brokerUser,
-          topic : topic,
-          rw : 2}
-      ).save()
+      hasNoPrefixPerk(user.brokerUser)
+      .then(function (perk) {
+        if (process.env.RUN_DEDICATED == "yes") { return raw; }
+        return perk ? unprefixedTopic(raw, user) : user.email + "/" + raw;
+      })
+      .then(function (topic) {
+        return ACL.forge(
+          {username : user.brokerUser,
+            topic : topic,
+            rw : 2}
+        ).save();
+      })
       .then(function (acl) {
         req.flash('success', { msg: 'Topic was added for this user.' });
       })
       .catch(function (err) {
-        console.log(err.message);
-        req.flash('errors', { msg: 'Topic was not added!' });
+        if (err && err.userMessage) {
+          req.flash('errors', { msg: err.userMessage });
+        } else {
+          console.log(err && err.message);
+          req.flash('errors', { msg: 'Topic was not added!' });
+        }
       })
-      .finally(function() { 
+      .finally(function() {
         res.redirect('/configure');
       });
 
@@ -233,7 +307,8 @@ exports.postDeleteTopic = (req, res, next) => {
     return res.redirect('/configure');
   }
   console.log("Topic deletion : " + req.body.topic);
-  ACL.forge().query({where: {topic: req.body.topic}}).fetch()
+  // Only the caller's own row: the same topic text can belong to several users.
+  ACL.forge().query({where: {topic: req.body.topic, username: req.user.brokerUser}}).fetch()
   .then(function (aclData) {
     aclData.destroy()
     .then(function(row) {

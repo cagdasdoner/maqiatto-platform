@@ -6,10 +6,15 @@ block content
     h2 Broker Configuration 
     hr
     h3 Topic Management
-    if dedicated 
-      li Use # as multi-level wildcard to access for your topics. 
-    if !dedicated
-      li Notice your MQTT user name is a prefix for all topics. To get rid of prefixes and be able to use wildcards: 
+    if dedicated
+      li Use # as multi-level wildcard to access for your topics.
+    else if perk
+      li Patron perk: your topics don't need the #[strong #{username}/] prefix. Thank you for your support!
+      li Wildcards: + matches one level and # matches all remaining levels, for example home/+/temperature or home/#.
+      li The first level of a topic (home in home/#) can't be a wildcard, can't contain @ and can't start with $. Once you add it, other users can't use it.
+      li Topics that already have your prefix keep working. To add another one, type the prefix too.
+    else
+      li Notice your MQTT user name is a prefix for all topics. To get rid of prefixes and be able to use wildcards:
       a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
     br
     form.form-horizontal(action='/configure/update', method='POST')

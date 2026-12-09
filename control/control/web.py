@@ -10,6 +10,8 @@ import html
 import json
 import logging
 import re
+import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,6 +19,23 @@ from . import accounts, config, patreon, service, store
 
 log = logging.getLogger("web")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# Linking a maqiatto.com account checks its password: at most 5 wrong tries per page per 15 min.
+_link_fails = {}
+_link_lock = threading.Lock()
+
+
+def link_blocked(token):
+    now = time.time()
+    with _link_lock:
+        fails = [t for t in _link_fails.get(token, []) if now - t < 900]
+        _link_fails[token] = fails
+        return len(fails) >= 5
+
+
+def link_failed(token):
+    with _link_lock:
+        _link_fails.setdefault(token, []).append(time.time())
 STATUS_TEXT = {"active_patron": "Active", "declined_patron": "Payment declined",
                "former_patron": "Ended", None: "Free follower"}
 
@@ -77,15 +96,35 @@ def pledge_notice(p):
     return ""
 
 
-def account_block(tenant, broker_user, email):
+PERK_TEXT = ("Add topics without the email prefix, for example <code>home/#</code>. Wildcards work too: "
+             "<code>+</code> for one level, <code>#</code> for the rest. The first level of a topic is yours "
+             "once you add it, and it can't be a wildcard, contain @ or start with $.")
+
+
+def account_block(tenant, broker_user, email, perk=False):
     t = config.TENANTS[tenant]
     ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(t['broker_host'])}:{v}</code></dd>"
                     for k, v in config.PORTS.items())
+    perk_row = (f"<dt>Topic prefix</dt><dd class=ok>Not needed (patron perk)</dd>" if perk else "")
     return (f"<dl><dt>Website</dt><dd><a href='{e(t['site'])}/login'>{e(t['site'])}</a> "
             f"(log in with {e(email)})</dd><dt>Broker username</dt><dd><code>{e(broker_user)}</code></dd>"
-            f"<dt>Broker password</dt><dd>the password you chose</dd>{ports}</dl>"
-            f"<p class=muted>Add topics, and change your broker username, on the website's Broker "
-            f"Configuration page.</p>")
+            f"<dt>Broker password</dt><dd>the password you chose</dd>{perk_row}{ports}</dl>"
+            + (f"<p>{PERK_TEXT}</p>" if perk else "") +
+            f"<p class=muted>Add topics on the website's <a href='{e(t['site'])}/configure'>Broker "
+            f"Configuration</a> page.</p>")
+
+
+def link_form(message, value):
+    site = config.TENANTS[service.PERK_TENANT]["site"]
+    return ((f"<div class='note bad'>{e(message)}</div>" if message else "") +
+            f"<form method=post><input type=hidden name=action value=link>"
+            f"<label for=link_email>{e(site[8:])} email</label><input id=link_email name=email type=email "
+            f"required maxlength=200 value='{e(value or '')}'>"
+            f"<label for=link_password>{e(site[8:])} password</label><input id=link_password name=password "
+            f"type=password required maxlength=128 autocomplete=current-password>"
+            f"<button type=submit>Link this account</button></form>"
+            f"<p class=muted>Signed up there with a social login and have no password? Set one first "
+            f"with <a href='{e(site)}/forgot'>Forgot password</a>.</p>")
 
 
 # Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
@@ -232,11 +271,24 @@ class Handler(BaseHTTPRequestHandler):
         tier = service.tiers().get(p["tier_id"]) if p["tier_id"] else None
         active = p["patron_status"] == "active_patron" and service.tenant_for(p["tier_id"])
         tenant = service.tenant_for(p["tier_id"]) or p["tenant"]
-        email = p["account_email"] or p["email"]
-        found = accounts.lookup(tenant, email) if email else {"site": False, "broker_user": None}
-        message = ""
+        perk_ok = service.perk_eligible(p)
+        on_perk_tenant = tenant == service.PERK_TENANT
 
-        if form is not None and active and not found["site"]:
+        def account_email():
+            return ((p["perk_email"] if on_perk_tenant else None) or p["account_email"] or p["email"])
+
+        email = account_email()
+        found = accounts.lookup(tenant, email) if email else {"site": False, "broker_user": None}
+        message = link_message = ""
+        action = (form or {}).get("action") or "create"
+
+        if form is not None and action == "link" and perk_ok:
+            link_message, linked = self.link_account(token, p["member_id"], form)
+            if linked:
+                p["perk_email"] = linked
+                email = account_email()
+                found = accounts.lookup(tenant, email)
+        elif form is not None and action == "create" and active and not found["site"]:
             new_email = (form.get("email") or "").strip().lower()
             pw, pw2 = form.get("password") or "", form.get("password2") or ""
             if not EMAIL_RE.match(new_email) or len(new_email) > 200:
@@ -251,12 +303,23 @@ class Handler(BaseHTTPRequestHandler):
                     store.execute("UPDATE pages SET account_email=%s, account_created_at=UTC_TIMESTAMP(), "
                                   "tenant=%s WHERE token=%s", (new_email, tenant, token))
                     log.info("account created for member %s on %s", p["member_id"], tenant)
+                    p["account_email"] = new_email
                     email, found = new_email, {"site": True, "broker_user": user}
                 except accounts.AccountError as err:
                     site = config.TENANTS[tenant]["site"]
                     message = (f"An account with this email already exists on {site}. Log in there, or use "
                                f"'Forgot password' on its login page." if str(err) == "exists" else
                                "This broker username is already taken. Please contact us on Patreon.")
+
+        # The "no prefix" perk on the public broker, for every paying patron with an account there.
+        perk_user, has_perk = None, False
+        if perk_ok:
+            _, perk_user = service.perk_account(p)
+            if perk_user:
+                has_perk = perk_user.lower() in accounts.perks(service.PERK_TENANT)
+                if not has_perk:  # e.g. the account was made after the last sync
+                    service.sync_perks()
+                    has_perk = perk_user.lower() in accounts.perks(service.PERK_TENANT)
 
         status = STATUS_TEXT.get(p["patron_status"], p["patron_status"])
         cls = {"Active": "ok", "Payment declined": "bad"}.get(status, "warn")
@@ -273,7 +336,8 @@ class Handler(BaseHTTPRequestHandler):
             body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
                         "payment method on Patreon to keep your access.</div>")
         if found["site"] and found["broker_user"]:
-            body.append(account_block(tenant, found["broker_user"], email))
+            body.append(account_block(tenant, found["broker_user"], email,
+                                      perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
         elif found["site"]:
             body.append(f"<p>You already have a website account. Log in at "
                         f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
@@ -285,23 +349,63 @@ class Handler(BaseHTTPRequestHandler):
                 f"The email and password log you in to the website and to the broker.</p>"
                 + (f"<div class='note bad'>{e(message)}</div>" if message else "") +
                 f"<form method=post><label for=email>Email</label><input id=email name=email type=email "
-                f"required maxlength=200 value='{e((form or {}).get('email') or p['email'] or '')}'>"
+                f"required maxlength=200 value='{e(((form or {}).get('email') if action == 'create' else None) or p['email'] or '')}'>"
                 f"<label for=password>Password</label><input id=password name=password type=password "
                 f"required minlength=8 maxlength=128 autocomplete=new-password>"
                 f"<label for=password2>Repeat password</label><input id=password2 name=password2 "
                 f"type=password required minlength=8 maxlength=128 autocomplete=new-password>"
                 f"<button type=submit>Create my account</button></form>")
+            if on_perk_tenant and perk_ok:
+                body.append(f"<h2 style='margin-top:22px'>Already have an account on {e(t['broker_host'])}?</h2>"
+                            f"<p>If it uses a different email, link it instead, and it gets the patron perk: "
+                            f"topics without the email prefix.</p>" + link_form(link_message, (form or {}).get("email")
+                                                                              if action == "link" else ""))
         else:
             body.append("<p>Your membership is not active, so no new account can be created here.</p>")
         body.append("</section>")
+        if perk_ok and not on_perk_tenant:
+            site = config.TENANTS[service.PERK_TENANT]["site"]
+            body.append(f"<section class=card><h2>Bonus on the free broker ({e(site[8:])})</h2>")
+            if has_perk:
+                body.append(f"<p class=ok>Topic prefix not needed for your account <code>{e(perk_user)}</code> "
+                            f"there.</p><p>{PERK_TEXT}</p><p class=muted>Manage topics on its "
+                            f"<a href='{e(site)}/configure'>Broker Configuration</a> page.</p>")
+            else:
+                body.append(f"<p>If you also use the free broker, link your account there and you can use "
+                            f"topics without the email prefix.</p>"
+                            + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
+            body.append("</section>")
         self.send(200, page_html("Your MaQiaTTo membership", "".join(body)))
+
+    def link_account(self, token, member_id, form):
+        """-> (message, linked email or None)"""
+        if link_blocked(token):
+            return "Too many attempts. Please try again in 15 minutes.", None
+        link_email = (form.get("email") or "").strip().lower()
+        pw = form.get("password") or ""
+        if not EMAIL_RE.match(link_email) or len(link_email) > 200 or not pw or len(pw) > 128:
+            return "Please enter the email and password of your account there.", None
+        try:
+            accounts.verify(service.PERK_TENANT, link_email, pw)
+        except accounts.AccountError as err:
+            if str(err) == "no-broker-user":
+                return ("This account has no broker login yet. Log in there and open the Broker "
+                        "Configuration page once, then try again."), None
+            link_failed(token)
+            return "The email or password is not correct.", None
+        store.execute("UPDATE pages SET perk_email=%s, perk_linked_at=UTC_TIMESTAMP() WHERE token=%s",
+                      (link_email, token))
+        service.sync_perks()
+        log.info("member %s linked an account on %s", member_id, service.PERK_TENANT)
+        return "", link_email
 
     # ---------- admin
     def admin_page(self):
         known = service.tiers()
+        perks = accounts.perks(service.PERK_TENANT)
         rows = store.query(
             "SELECT p.*, pg.token, pg.tenant AS page_tenant, pg.last_viewed_at, pg.account_email, "
-            "pg.account_created_at FROM patrons p LEFT JOIN pages pg USING (member_id) "
+            "pg.account_created_at, pg.perk_email, pg.perk_linked_at FROM patrons p LEFT JOIN pages pg USING (member_id) "
             "WHERE p.deleted=0 AND (p.patron_status IN ('active_patron','declined_patron') OR pg.token IS NOT NULL) "
             "ORDER BY FIELD(p.patron_status,'active_patron','declined_patron','former_patron'), "
             "p.entitled_cents DESC, p.pledge_start")
@@ -334,11 +438,17 @@ class Handler(BaseHTTPRequestHandler):
             acc = []
             for tenant in config.TENANTS:
                 try:
-                    f = accounts.lookup(tenant, r["account_email"] or r["email"])
+                    f = accounts.lookup(tenant, (r["perk_email"] if tenant == service.PERK_TENANT else None)
+                                        or r["account_email"] or r["email"])
                 except Exception:
                     f = {"site": False, "broker_user": None}
                 if f["site"] or f["broker_user"]:
-                    acc.append(f"{e(tenant)}: {'site' if f['site'] else ''}{' + broker' if f['broker_user'] else ''}")
+                    perk = (tenant == service.PERK_TENANT and f["broker_user"]
+                            and f["broker_user"].lower() in perks)
+                    acc.append(f"{e(tenant)}: {'site' if f['site'] else ''}{' + broker' if f['broker_user'] else ''}"
+                               f"{' + <span class=ok>no prefix</span>' if perk else ''}")
+            if r["perk_linked_at"]:
+                acc.append(f"<span class=muted>linked {e(date(r['perk_linked_at']))}</span>")
             page = "-"
             if r["token"]:
                 url = f"{config.PUBLIC_BASE}/p/{r['token']}"

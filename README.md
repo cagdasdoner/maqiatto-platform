@@ -54,9 +54,9 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
 - `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon), and
   the latest webhook events. HTTP Basic: `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
 
-Data lives in MariaDB `maqiatto_control`, which is in the nightly backup. The `control` DB user may only
-read, insert and delete in the tenants' broker `users` tables, and `control` in Mongo has readWrite on the
-tenants' web databases.
+Data lives in MariaDB `maqiatto_control`, which is in the nightly backup. In the tenants' broker schemas
+the `control` DB user may only read, insert and delete in `users`, and read and write `perks` (see below).
+`control` in Mongo has readWrite on the tenants' web databases.
 ```
 sudo maqctl control-init patreon.env  # first time: secrets, DB + Mongo users (file holds the PATREON_* keys)
 sudo maqctl control-up                # build + (re)start after code changes
@@ -66,6 +66,26 @@ sudo docker exec maqiatto-control-control-1 python -m control status
 Patreon tokens: the service refreshes the creator token itself and keeps it in the DB. After that, the
 copies in your local `.env` are stale. Note: `will_pay_amount_cents` is in the patron's own currency, so
 don't compare it with tier prices.
+
+### Patron perk on the free broker: topics without the email prefix
+On maqiatto.com every topic is stored as `<email>/<topic>`, and wildcards already work inside that prefix.
+Paying patrons (any paid tier, while active or while Patreon retries a declined payment) may also use
+topics without the prefix:
+- The free broker runs with `ACL_MODE=prefix` (`tenants/free/tenant.env`, rendered by
+  `mosquitto/entrypoint.sh`). A listed topic outside `<username>/` only works while the user is in
+  `mqtt_free.perks`. Removing the row switches those topics off without deleting them.
+- The control service keeps the `source='patreon'` rows in step: after every full sync and webhook event,
+  and when a patron opens their page. The account is the one linked on the page, else the one created
+  there, else the one under the Patreon email. Patrons whose maqiatto.com account uses another email link
+  it on their page (password check, 5 failed tries per 15 min).
+- Rows added by hand are `source='manual'` and the service never touches them:
+  `sudo maqctl perk free list|add <user>|del <user>`. The `metrics` user (`$SYS/#`) and one old
+  pre-Patreon account are manual.
+- The website (`/configure`) enforces the rules for unprefixed topics: the first level must be a literal
+  (no `#`/`+`), no `@`, no leading `$`, and not used by another user, so nobody can reach other users'
+  topics. `#` only alone as the last level and `+` only as a whole level, for everyone.
+- Deleting a topic on `/configure` now deletes only the caller's row. It used to delete the first row with
+  that topic text, whoever owned it.
 
 ## Adding a tenant (e.g. a paying customer with their own broker)
 1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,

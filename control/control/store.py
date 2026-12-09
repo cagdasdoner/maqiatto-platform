@@ -52,6 +52,10 @@ SCHEMA = [
     # Change booked for the next billing date (from pledge history): a lower tier, or the end.
     "ALTER TABLE patrons ADD COLUMN IF NOT EXISTS next_tier_id VARCHAR(32) NULL",
     "ALTER TABLE patrons ADD COLUMN IF NOT EXISTS ending TINYINT NOT NULL DEFAULT 0",
+    # The maqiatto.com account a patron linked on their page for the "no prefix" perk, when it
+    # isn't under their Patreon email.
+    "ALTER TABLE pages ADD COLUMN IF NOT EXISTS perk_email VARCHAR(255) NULL",
+    "ALTER TABLE pages ADD COLUMN IF NOT EXISTS perk_linked_at DATETIME NULL",
 ]
 
 

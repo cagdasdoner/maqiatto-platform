@@ -7,10 +7,16 @@ import secrets
 import threading
 import time
 
-from . import config, patreon, store
+from . import accounts, config, patreon, store
 
 log = logging.getLogger("sync")
 jobs = queue.Queue()
+_perk_lock = threading.Lock()
+
+# The "no topic prefix" perk applies on the public broker (its broker runs with ACL_MODE=prefix).
+PERK_TENANT = "free"
+# Patrons keep it while Patreon retries a declined payment; it goes when the membership ends.
+PERK_STATUSES = ("active_patron", "declined_patron")
 
 
 def _dt(value):
@@ -101,6 +107,55 @@ def ensure_page(row):
     return token
 
 
+def perk_account(r):
+    """The patron's account on the public broker: the one linked on their page, else the one
+    under the email they created their account with, else their Patreon email."""
+    for email in (r.get("perk_email"), r.get("account_email"), r.get("email")):
+        if email:
+            user = accounts.lookup(PERK_TENANT, email)["broker_user"]
+            if user:
+                return email, user
+    return None, None
+
+
+def perk_eligible(r):
+    tier = tiers().get(r.get("tier_id")) or {}
+    return (not r.get("deleted") and r.get("patron_status") in PERK_STATUSES
+            and (tier.get("amount_cents") or 0) > 0)
+
+
+def sync_perks():
+    """Make the perks rows with source='patreon' match the paying patrons. Rows added by hand
+    (source='manual', maqctl perk) are never touched. Any lookup error aborts before changes."""
+    with _perk_lock:
+        want = {}
+        for r in store.query("SELECT p.*, pg.perk_email, pg.account_email FROM patrons p "
+                             "LEFT JOIN pages pg USING (member_id) WHERE p.deleted=0 AND p.patron_status IN %s",
+                             (PERK_STATUSES,)):
+            if perk_eligible(r):
+                _, user = perk_account(r)
+                if user:
+                    want[user.lower()] = (user, r["member_id"])
+        db = config.TENANTS[PERK_TENANT]["mqtt_db"]
+        have = accounts.perks(PERK_TENANT)
+        for key, (user, member_id) in want.items():
+            row = have.get(key)
+            if row is None:
+                # A concurrent manual row wins; data errors still raise.
+                store.execute(f"INSERT INTO `{db}`.perks (username, source, member_id) "
+                              f"VALUES (%s, 'patreon', %s) ON DUPLICATE KEY UPDATE username=username",
+                              (user, member_id))
+                log.info("no-prefix perk granted for member %s", member_id)
+            elif row["source"] == "patreon" and row["member_id"] != member_id:
+                store.execute(f"UPDATE `{db}`.perks SET member_id=%s WHERE username=%s AND source='patreon'",
+                              (member_id, row["username"]))
+        for key, row in have.items():
+            if row["source"] == "patreon" and key not in want:
+                store.execute(f"DELETE FROM `{db}`.perks WHERE username=%s AND source='patreon'",
+                              (row["username"],))
+                log.info("no-prefix perk removed for member %s", row["member_id"])
+
+
 def new_page_token(member_id):
     token = secrets.token_urlsafe(32)
     store.execute("UPDATE pages SET token=%s WHERE member_id=%s", (token, member_id))
@@ -116,6 +171,7 @@ def full_sync():
     for m, included in patreon.members(camp["id"]):
         save_member(m, included)
         n += 1
+    sync_perks()
     store.set_setting("last_sync", datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
     store.set_setting("last_sync_members", n)
     log.info("full sync: %d members", n)
@@ -131,6 +187,7 @@ def handle_event(event_id, event, member_id, payload):
             if e.status != 404:
                 raise
             save_member(payload.get("data") or {"id": member_id}, {}, deleted=True)
+        sync_perks()
         store.execute("UPDATE events SET processed=1 WHERE id=%s", (event_id,))
     except Exception:
         log.exception("webhook event %s (%s) for member %s failed; next full sync will catch up",
