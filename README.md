@@ -91,6 +91,25 @@ topics without the prefix:
 - Deleting a topic on `/configure` now deletes only the caller's row. It used to delete the first row with
   that topic text, whoever owned it.
 
+### Connections per user on the free broker (measuring; limits come next)
+Decided 2026-12-10: every user of maqiatto.com gets a limit on simultaneous connections, with a higher
+one for patrons (perk). The numbers will be set from measurements; nothing is enforced yet.
+- `tenants/free/tenant.env` has `CONNECTION_MESSAGES=true`, so the broker logs every login and
+  disconnect. The service `maqiatto-connwatch@free` (`scripts/connwatch.py`, installed with
+  `maqctl connwatch-install free`) follows those lines. Every few seconds it writes the counts to
+  `mqtt_free.conn_counts` (now) and `mqtt_free.conn_peaks` (highest per user per UTC day). Its state is in
+  `/var/lib/maqiatto/connwatch-free.json`; a broker restart starts from zero, because every client
+  reconnects then. The connect lines are at log level notice (`log_type notice` in the template).
+- At the current traffic the broker writes about 14 log lines a second, mostly from devices fighting
+  over the same client id. Docker keeps 3 × 10 MB, about 2-3 hours. A watcher that is down longer than
+  that misses lines and may count gone clients until the next broker restart. On 2026-12-10, the
+  watcher's total stayed within about 10 of the broker's TCP connections; the rest were logins still
+  in progress.
+- `sudo maqctl connections free [days] [--users]` shows the distribution, and how many users each limit
+  would have stopped (with and without the perk).
+- The plan for enforcing: the broker's user query also checks `conn_counts` against the user's limit, so a
+  login over the limit is refused. Connections that are already open are never cut.
+
 ### Topic rule on br5
 br5 has no prefixes, so since 2026-12-09 `/configure` applies the same first-level rule there (without the `@`
 check): no wildcard first level, no leading `$`, and a first level used by another account is refused, so no

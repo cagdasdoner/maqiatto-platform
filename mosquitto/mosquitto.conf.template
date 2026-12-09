@@ -32,6 +32,9 @@ persistent_client_expiration 14d
 log_dest stdout
 log_type error
 log_type warning
+# Notice carries the connect/disconnect lines (only when connection_messages is true), which
+# scripts/connwatch.py counts per user.
+log_type notice
 log_timestamp true
 log_timestamp_format %Y-%m-%dT%H:%M:%S
 connection_messages @CONNECTION_MESSAGES@

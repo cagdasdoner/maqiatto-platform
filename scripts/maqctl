@@ -22,6 +22,8 @@
 #   maqctl brokers-apply                 start/stop/update patrons' private brokers (cron: every minute)
 #   maqctl brokers                       list private brokers and their containers
 #   maqctl broker-restore <n> [stamp]    restore broker n's data from a backup (no stamp: list them)
+#   maqctl connwatch-install <t>         count connections per user on tenant t's broker (systemd)
+#   maqctl connections <t> [days] [--users]   connections per user, and what limits would mean
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -322,6 +324,31 @@ cmd_broker_restore() {
   flock -w 300 /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" --restore "$n" "$f"
 }
 
+cmd_connwatch_install() {
+  local t="${1:-}"; tenant_dir "$t" >/dev/null
+  [[ "$(tenant_var "$t" CONNECTION_MESSAGES)" == true ]] \
+    || log "note: set CONNECTION_MESSAGES=true in tenants/$t/tenant.env and run: maqctl up $t"
+  cat > /etc/systemd/system/maqiatto-connwatch@.service <<EOF
+[Unit]
+Description=MaQiaTTo: count MQTT connections per user on tenant %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 $ROOT/scripts/connwatch.py $ROOT %i
+Restart=always
+RestartSec=5
+Nice=5
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now "maqiatto-connwatch@$t.service"
+  log "maqiatto-connwatch@$t running; report with: maqctl connections $t"
+}
+
 cmd_backup() {
   local stamp out d t db mdb
   stamp="$(date +%Y%m%d-%H%M)"; out="$BACKUP_DIR/$stamp"
@@ -370,8 +397,11 @@ case "$cmd" in
   brokers-apply) exec flock -n /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" ;;
   brokers)      python3 "$ROOT/scripts/brokers.py" "$ROOT" --status ;;
   broker-restore) cmd_broker_restore "$@" ;;
+  connwatch-install) cmd_connwatch_install "$@" ;;
+  connections)  tenant_dir "${1:-}" >/dev/null
+                python3 "$ROOT/scripts/connwatch.py" "$ROOT" "$1" --report "${@:2}" ;;
   control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
                 "${CONTROL[@]}" up -d --build ;;
   control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
-  *) sed -n '2,24p' "$0"; exit 1 ;;
+  *) sed -n '2,26p' "$0"; exit 1 ;;
 esac
