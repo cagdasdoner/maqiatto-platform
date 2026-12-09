@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 
-from . import accounts, config, patreon, store
+from . import accounts, brokers, config, patreon, store
 
 log = logging.getLogger("sync")
 jobs = queue.Queue()
@@ -172,6 +172,7 @@ def full_sync():
         save_member(m, included)
         n += 1
     sync_perks()
+    brokers.sync_plans()
     store.set_setting("last_sync", datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
     store.set_setting("last_sync_members", n)
     log.info("full sync: %d members", n)
@@ -188,6 +189,7 @@ def handle_event(event_id, event, member_id, payload):
                 raise
             save_member(payload.get("data") or {"id": member_id}, {}, deleted=True)
         sync_perks()
+        brokers.sync_plans()
         store.execute("UPDATE events SET processed=1 WHERE id=%s", (event_id,))
     except Exception:
         log.exception("webhook event %s (%s) for member %s failed; next full sync will catch up",

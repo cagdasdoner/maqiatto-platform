@@ -18,6 +18,8 @@
 #   maqctl control-up                    build and (re)start the control service
 #   maqctl control-webhook               register the Patreon webhook (stores its secret)
 #   maqctl perk <t> list|add <user>|del <user>   manual "no topic prefix" perks (ACL_MODE=prefix)
+#   maqctl brokers-apply                 start/stop/update patrons' private brokers (cron: every minute)
+#   maqctl brokers                       list private brokers and their containers
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -109,6 +111,8 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Copy renewed Let's Encrypt certs from Caddy into the MQTT brokers (restarts a broker only when its cert changed)
 23 */6 * * * root $ROOT/scripts/maqctl certsync >> /var/log/maqiatto-cron.log 2>&1
+# Patrons' private brokers (mqc-<n>): apply what the control service recorded; logs only changes
+* * * * * root $ROOT/scripts/maqctl brokers-apply >> /var/log/maqiatto-brokers.log 2>&1
 # Nightly MariaDB + Mongo dumps of every tenant, kept 7 days in $BACKUP_DIR
 41 2 * * * root $ROOT/scripts/maqctl backup >> /var/log/maqiatto-cron.log 2>&1
 CRON
@@ -344,8 +348,10 @@ case "$cmd" in
   cron-install) cmd_cron_install ;;
   control-init) cmd_control_init "$@" ;;
   perk)         cmd_perk "$@" ;;
+  brokers-apply) exec flock -n /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" ;;
+  brokers)      python3 "$ROOT/scripts/brokers.py" "$ROOT" --status ;;
   control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
                 "${CONTROL[@]}" up -d --build ;;
   control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
-  *) sed -n '2,23p' "$0"; exit 1 ;;
+  *) sed -n '2,22p' "$0"; exit 1 ;;
 esac

@@ -7,7 +7,8 @@ block content
     hr
     h3 Topic Management
     if dedicated
-      li Use # as multi-level wildcard to access for your topics.
+      li Wildcards: + matches one level and # matches all remaining levels, for example home/+/temperature or home/#.
+      li The first level of a topic (home in home/#) can't be a wildcard and can't start with $. Once you add it, other users can't use it.
     else if perk
       li Patron perk: your topics don't need the #[strong #{username}/] prefix. Thank you for your support!
       li Wildcards: + matches one level and # matches all remaining levels, for example home/+/temperature or home/#.

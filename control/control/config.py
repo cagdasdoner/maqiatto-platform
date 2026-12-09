@@ -63,6 +63,29 @@ def tier_tenants():
     return out
 
 
+# Private brokers: one mosquitto container per new paying patron, on br5's address with its own block
+# of ports. Broker n listens on PORT_BASE + n*PORT_STEP + offset. scripts/brokers.py (host side)
+# uses the same numbers.
+PRIVATE_HOST = os.environ.get("PRIVATE_HOST", "br5.maqiatto.com")
+PORT_BASE, PORT_STEP, MAX_BROKERS = 20000, 10, 999
+PORT_KINDS = (("MQTT", 0), ("MQTT over TLS", 1), ("WebSocket", 2), ("Secure WebSocket", 3))
+
+
+def broker_ports(broker_id):
+    return {name: PORT_BASE + broker_id * PORT_STEP + offset for name, offset in PORT_KINDS}
+
+
+def private_plans():
+    """PRIVATE_PLANS=4722389:250:48,... -> {tier: (max connections per port, memory MB)}. The tiers
+    listed here get a private broker instead of an account on the shared br5 broker."""
+    out = {}
+    for part in os.environ.get("PRIVATE_PLANS", "").split(","):
+        bits = [b.strip() for b in part.split(":")]
+        if len(bits) == 3 and bits[1].isdigit() and bits[2].isdigit():
+            out[bits[0]] = (int(bits[1]), int(bits[2]))
+    return out
+
+
 def patreon_seed():
     """Initial Patreon credentials; after the first token refresh the database copy is used."""
     return {k: os.environ.get(k, "") for k in (

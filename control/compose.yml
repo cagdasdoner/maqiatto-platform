@@ -13,6 +13,8 @@ services:
       # Patreon tier id -> tenant whose broker that tier uses.
       # Benefits ($3.30) -> public broker, Privileges ($9.90) and Independence ($12.90) -> br5.
       TIER_TENANT: "4722388:free,4722389:dedicated,5176328:dedicated"
+      # Tiers whose new patrons get a private broker: tier:max connections per port:memory MB
+      PRIVATE_PLANS: "4722389:250:48,5176328:1000:96"
     networks:
       maqiatto:
         aliases: [control]

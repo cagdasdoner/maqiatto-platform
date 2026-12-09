@@ -62,19 +62,25 @@ function topicProblem(topic) {
   return null;
 }
 
-// An unprefixed topic must not reach into other users' topics: its first level is a literal
-// that isn't an email prefix or a broker topic, and no other user uses it yet.
-function unprefixedTopic(raw, user) {
+// A topic without the email prefix (br5, or a patron on the free broker) must not reach into
+// other users' topics: its first level is a literal, isn't a broker topic, and belongs to the
+// caller (no other user uses it, or the caller already does: names shared before this rule
+// keep working). On the free broker it also can't look like an email prefix.
+function ownedTopic(raw, user, dedicated) {
   var first = raw.split('/')[0];
-  if (first.toLowerCase() === String(user.email).toLowerCase()) { return Promise.resolve(raw); }
+  if (!dedicated && first.toLowerCase() === String(user.email).toLowerCase()) { return Promise.resolve(raw); }
   if (!first) { return Promise.reject(userError('A topic cannot start with /.')); }
   if (first === '#' || first === '+') {
     return Promise.reject(userError("The first level cannot be a wildcard, because it would match other users' topics. Use it further down, for example home/#."));
   }
   if (first.charAt(0) === '$') { return Promise.reject(userError("Topics starting with '$' are reserved for the broker.")); }
-  if (first.indexOf('@') >= 0) { return Promise.reject(userError("The first level cannot contain '@'.")); }
-  return knex('acls').whereNot('username', user.brokerUser)
-    .andWhereRaw("SUBSTRING_INDEX(topic, '/', 1) = ?", [first]).first('id')
+  if (!dedicated && first.indexOf('@') >= 0) { return Promise.reject(userError("The first level cannot contain '@'.")); }
+  var sameFirst = function (q) { return q.andWhereRaw("SUBSTRING_INDEX(topic, '/', 1) = ?", [first]).first('id'); };
+  return sameFirst(knex('acls').where('username', user.brokerUser))
+    .then(function (mine) {
+      if (mine) { return null; }
+      return sameFirst(knex('acls').whereNot('username', user.brokerUser));
+    })
     .then(function (taken) {
       if (taken) {
         throw userError("'" + first + "' is already used by another user. Please choose a different first level.");
@@ -158,8 +164,8 @@ exports.postConfigureBroker = (req, res, next) => {
       }
       hasNoPrefixPerk(user.brokerUser)
       .then(function (perk) {
-        if (process.env.RUN_DEDICATED == "yes") { return raw; }
-        return perk ? unprefixedTopic(raw, user) : user.email + "/" + raw;
+        if (process.env.RUN_DEDICATED == "yes") { return ownedTopic(raw, user, true); }
+        return perk ? ownedTopic(raw, user, false) : user.email + "/" + raw;
       })
       .then(function (topic) {
         return ACL.forge(

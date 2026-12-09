@@ -6,8 +6,9 @@ Ubuntu 24.04, SSH key `maqiattoAWST3Small.pem`), deployed at `/opt/maqiatto`; `m
 PATH there (`sudo maqctl ...`).
 
 Both tenants use the standard ports. Each binds them on its own private IP (`BIND_IP` in
-`tenant.env`) with its own Elastic IP and DNS name. Future customers do not need more IPs: TLS
-and WebSocket connections can be routed by host name; plain MQTT gets a per-customer port.
+`tenant.env`) with its own Elastic IP and DNS name. New paying patrons get a **private broker**
+instead (one small container each, on br5's IP with its own block of ports; see below), so they
+need no extra IP or DNS name.
 
 ```
                  :80/:443                          per-tenant host ports
@@ -47,12 +48,15 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
 - `/patreon/webhook` – Patreon webhook (all `members:*` triggers, HMAC-MD5 signed). Each event re-reads the
   member from the API. A full sync also runs at start-up and every 6 h.
 - `/p/<token>` – each active paying patron's private page: tier, status, a change booked for the next billing
-  date (from the pledge history), and a form that creates the website account plus broker login on the tier's
-  broker. `TIER_TENANT` in `control/compose.yml` maps tiers to tenants. Accounts are never disabled automatically yet.
+  date (from the pledge history), and their broker. Tiers in `PRIVATE_PLANS` (Privileges, Independence)
+  create and manage a private broker there; patrons who already had a br5 account keep seeing it. Benefits
+  patrons create a maqiatto.com account there (`TIER_TENANT` maps tiers to tenants). Nothing is disabled
+  automatically yet.
 - `/patreon/join` – where br5's `/signup` and `/register` redirect (Caddy). Signup on br5 is closed;
   paid accounts are created only from patrons' private pages. maqiatto.com signup stays open.
-- `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon), and
-  the latest webhook events. HTTP Basic: `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
+- `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon),
+  private brokers (stop / start / delete), and the latest webhook events. HTTP Basic: `admin` /
+  `ADMIN_PASSWORD` from `control/secrets.env`.
 
 Data lives in MariaDB `maqiatto_control`, which is in the nightly backup. In the tenants' broker schemas
 the `control` DB user may only read, insert and delete in `users`, and read and write `perks` (see below).
@@ -87,7 +91,33 @@ topics without the prefix:
 - Deleting a topic on `/configure` now deletes only the caller's row. It used to delete the first row with
   that topic text, whoever owned it.
 
-## Adding a tenant (e.g. a paying customer with their own broker)
+### Topic rule on br5
+br5 has no prefixes, so since 2026-12-09 `/configure` applies the same first-level rule there (without the `@`
+check): no wildcard first level, no leading `$`, and a first level used by another account is refused, so no
+br5 account can read another's traffic. First levels that two accounts already shared keep working for both.
+
+### Private brokers (`mqc-<n>`)
+Every new patron of a tier in `PRIVATE_PLANS` (`control/compose.yml`, `tier:connections per port:MB`) gets
+their own broker instead of an account on the shared br5 broker:
+- Broker *n* is the container `mqc-<n>` (`eclipse-mosquitto:2.0.22`, host network) listening on br5's private
+  IP, so clients use `br5.maqiatto.com` with its Let's Encrypt certificate. Ports: `20000 + 10n` MQTT,
+  `+1` MQTT over TLS, `+2` WebSocket, `+3` Secure WebSocket (n = 1..999; broker 1 = 20010-20013). Slots
+  are never reused. **The EC2 security group must allow TCP 20000-29999.**
+- Patrons create the broker and manage its logins on their page (passwords are stored only as mosquitto
+  `$7$` hashes). Every login may use every topic of its own broker. Limits: Privileges 250 connections per
+  port and 48 MB, Independence 1000 and 96 MB; messages up to 1 MB. A tier change adjusts the limits.
+- The control service only records what should exist (tables `brokers`, `broker_users`); it has no Docker
+  access. The host applies it every minute: cron runs `maqctl brokers-apply` (`scripts/brokers.py`), which
+  writes `/opt/maqiatto/brokers/<n>/config/` (mosquitto.conf, passwd, a copy of br5's certificate) and
+  `data/`, starts/restarts containers, reloads logins with SIGHUP, and records the result
+  (`applied_*`). It logs only changes, to `/var/log/maqiatto-brokers.log`. A renewed br5 certificate
+  restarts the private brokers within a minute.
+- Containers run without capabilities except SETUID/SETGID, `no-new-privileges`, 64 processes, 0.25-0.5 CPU.
+  An idle broker uses about 3 MB.
+- `sudo maqctl brokers` lists them. Stopping or deleting is done on the admin page (delete needs a
+  stopped broker and removes its stored messages).
+
+## Adding a tenant (a full broker + website of its own)
 1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,
    and either a free `BIND_IP` (new private IP, see "Extra IP" below) or a unique set of ports).
 2. Put the app settings in `tenants/<name>/app.env` (at minimum `SESSION_SECRET`).

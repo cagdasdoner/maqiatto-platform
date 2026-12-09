@@ -56,6 +56,27 @@ SCHEMA = [
     # isn't under their Patreon email.
     "ALTER TABLE pages ADD COLUMN IF NOT EXISTS perk_email VARCHAR(255) NULL",
     "ALTER TABLE pages ADD COLUMN IF NOT EXISTS perk_linked_at DATETIME NULL",
+    # Private brokers. The id is the port slot and is never reused. state is what should be
+    # (active/stopped/deleted); version goes up on every change, and the host-side applier
+    # (maqctl brokers-apply) records what it did in applied_*.
+    """CREATE TABLE IF NOT EXISTS brokers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        member_id VARCHAR(64) NOT NULL UNIQUE,
+        state VARCHAR(16) NOT NULL DEFAULT 'active',
+        max_conn INT NOT NULL,
+        mem_mb INT NOT NULL,
+        version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        applied_version INT NULL,
+        applied_state VARCHAR(16) NULL,
+        applied_at DATETIME NULL,
+        apply_error VARCHAR(500) NULL)""",
+    """CREATE TABLE IF NOT EXISTS broker_users (
+        broker_id INT NOT NULL,
+        username VARCHAR(64) NOT NULL,
+        pw_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (broker_id, username))""",
 ]
 
 

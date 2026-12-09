@@ -15,7 +15,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import accounts, config, patreon, service, store
+from . import accounts, brokers, config, patreon, service, store
 
 log = logging.getLogger("web")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -60,6 +60,7 @@ font:inherit;font-weight:600;cursor:pointer}button.small{margin:0;padding:4px 10
 table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:7px 8px;
 border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}code{font-size:13px}input.link{font-size:12px;padding:5px 6px;min-width:260px}
+form.inline{display:flex;gap:6px;align-items:center;margin:0}form.inline input{flex:1;min-width:110px;padding:5px 8px}form.inline button{margin:0}
 """
 
 
@@ -127,13 +128,69 @@ def link_form(message, value):
             f"with <a href='{e(site)}/forgot'>Forgot password</a>.</p>")
 
 
+def create_broker_form(message, form):
+    host = config.PRIVATE_HOST
+    return (f"<p>Your membership includes your own MQTT broker on <code>{e(host)}</code>, with its own ports. "
+            f"Only your logins can connect to it. Choose the first login your devices will use; you can add "
+            f"more later.</p>" + (f"<div class='note bad'>{e(message)}</div>" if message else "") +
+            f"<form method=post><input type=hidden name=action value=broker-create>"
+            f"<label for=b_user>Login name</label><input id=b_user name=username type=text required maxlength=64 "
+            f"pattern='[A-Za-z0-9._@+-]{{1,64}}' placeholder='for example: home' "
+            f"value='{e((form or {}).get('username') or '')}'>"
+            f"<label for=b_pw>Password</label><input id=b_pw name=password type=password required minlength=8 "
+            f"maxlength=128 autocomplete=new-password>"
+            f"<label for=b_pw2>Repeat password</label><input id=b_pw2 name=password2 type=password required "
+            f"minlength=8 maxlength=128 autocomplete=new-password>"
+            f"<button type=submit>Create my broker</button></form>")
+
+
+def broker_block(b, names, error, ok, manage):
+    text, cls = brokers.status(b)
+    host = config.PRIVATE_HOST
+    ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(host)}:{v}</code></dd>"
+                    for k, v in config.broker_ports(b["id"]).items())
+    out = [f"<p>Your own MQTT broker. Only the logins below can connect, and each of them can use every topic, "
+           f"including the wildcards + and #.</p>",
+           f"<dl><dt>Status</dt><dd class={cls}>{e(text)}</dd><dt>Host</dt><dd><code>{e(host)}</code></dd>{ports}"
+           f"<dt>Limits</dt><dd>{e(b['max_conn'])} connections per port, messages up to "
+           f"{brokers.MAX_PACKET_MB} MB</dd></dl>",
+           f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
+           f"the system's certificates work as they are. WebSocket clients can use any path, such as /mqtt.</p>"]
+    if error:
+        out.append(f"<div class='note bad'>{e(error)}</div>")
+    if ok:
+        out.append(f"<div class='note ok'>{e(ok)}</div>")
+    out.append("<h2 style='margin-top:22px'>Logins</h2><div class=scroll><table>"
+               "<tr><th>Login</th><th>New password</th><th></th></tr>")
+    for n in names:
+        change = remove = ""
+        if manage:
+            hidden = f"<input type=hidden name=username value='{e(n)}'>"
+            change = (f"<form method=post class=inline><input type=hidden name=action value=broker-password>{hidden}"
+                      f"<input name=password type=password required minlength=8 maxlength=128 "
+                      f"autocomplete=new-password aria-label='New password for {e(n)}'>"
+                      f"<button class=small>Change</button></form>")
+            remove = (f"<form method=post class=inline><input type=hidden name=action value=broker-remove>{hidden}"
+                      f"<button class=small>Remove</button></form>" if len(names) > 1 else "")
+        out.append(f"<tr><td><code>{e(n)}</code></td><td>{change}</td><td>{remove}</td></tr>")
+    out.append("</table></div>")
+    if manage and len(names) < brokers.MAX_LOGINS:
+        out.append("<form method=post><input type=hidden name=action value=broker-add>"
+                   "<label for=add_user>Add a login</label><input id=add_user name=username type=text required "
+                   "maxlength=64 pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='login name'>"
+                   "<label for=add_pw>Its password</label><input id=add_pw name=password type=password required "
+                   "minlength=8 maxlength=128 autocomplete=new-password>"
+                   "<button type=submit>Add login</button></form>")
+    return "".join(out)
+
+
 # Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
 JOIN_PAGE = page_html("MaQiaTTo paid broker", (
     "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
     "<section class=card><p>The paid broker is for members of the <b>Supporters with Privileges</b> and "
     "<b>Supporters with Independence</b> tiers.</p><ol>"
     "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
-    "<li>You'll then receive a private link to create your account.</li></ol>"
+    "<li>You'll then receive a private link where you set up your own broker.</li></ol>"
     "<p>Already a member? Use the private link you received, or message us on Patreon if you can't find it.</p>"
     "<p>Already have an account? <a href='/login'>Log in</a>.</p></section>"
     "<p class=muted>Looking for the free public broker? Sign up at "
@@ -220,13 +277,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/patreon/webhook":
                 return self.webhook()
-            if path in ("/patreon/admin/sync", "/patreon/admin/newlink"):
+            if path in ("/patreon/admin/sync", "/patreon/admin/newlink", "/patreon/admin/broker"):
                 if not self.admin_ok():
                     return
                 if not self.same_origin():
                     return self.send(403, "bad origin", "text/plain")
                 if path.endswith("/sync"):
                     service.jobs.put("sync")
+                elif path.endswith("/broker"):
+                    f = self.form()
+                    state = {"start": "active", "stop": "stopped", "delete": "deleted"}.get(f.get("op", ""))
+                    if state and f.get("broker_id", "").isdigit():
+                        try:
+                            brokers.set_state(int(f["broker_id"]), state)
+                        except brokers.BrokerError as err:
+                            return self.send(409, str(err), "text/plain")
                 else:
                     service.new_page_token(self.form().get("member_id", ""))
                 return self.send(303, "", extra={"Location": "/patreon/admin"})
@@ -279,16 +344,21 @@ class Handler(BaseHTTPRequestHandler):
 
         email = account_email()
         found = accounts.lookup(tenant, email) if email else {"site": False, "broker_user": None}
-        message = link_message = ""
+        message = link_message = broker_error = broker_ok = ""
         action = (form or {}).get("action") or "create"
+        plan = brokers.plan_for(p["tier_id"])
+        broker = brokers.for_member(p["member_id"])
 
-        if form is not None and action == "link" and perk_ok:
+        if form is not None and action.startswith("broker-"):
+            broker_error, broker_ok = self.broker_action(p, broker, plan, active, found, action, form)
+            broker = brokers.for_member(p["member_id"])
+        elif form is not None and action == "link" and perk_ok:
             link_message, linked = self.link_account(token, p["member_id"], form)
             if linked:
                 p["perk_email"] = linked
                 email = account_email()
                 found = accounts.lookup(tenant, email)
-        elif form is not None and action == "create" and active and not found["site"]:
+        elif form is not None and action == "create" and active and not found["site"] and not plan:
             new_email = (form.get("email") or "").strip().lower()
             pw, pw2 = form.get("password") or "", form.get("password2") or ""
             if not EMAIL_RE.match(new_email) or len(new_email) > 200:
@@ -331,17 +401,24 @@ class Handler(BaseHTTPRequestHandler):
                 f"<dt>Status</dt><dd class={cls}>{e(status)}</dd>"]
         if p["next_charge_date"] and p["patron_status"] == "active_patron":
             body.append(f"<dt>Next billing</dt><dd>{e(date(p['next_charge_date']))}</dd>")
-        body.append("</dl>" + pledge_notice(p) + "</section><section class=card><h2>Your broker account</h2>")
+        own = broker or (active and plan and not found["site"])
+        body.append("</dl>" + pledge_notice(p) + "</section><section class=card><h2>"
+                    + ("Your broker" if own else "Your broker account") + "</h2>")
         if p["patron_status"] == "declined_patron":
             body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
                         "payment method on Patreon to keep your access.</div>")
-        if found["site"] and found["broker_user"]:
+        if broker:
+            manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
+            body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage))
+        elif found["site"] and found["broker_user"]:
             body.append(account_block(tenant, found["broker_user"], email,
                                       perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
         elif found["site"]:
             body.append(f"<p>You already have a website account. Log in at "
                         f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
                         f"</a> to set up your broker login.</p>")
+        elif active and plan:
+            body.append(create_broker_form(broker_error, form if action == "broker-create" else None))
         elif active:
             t = config.TENANTS[tenant]
             body.append(
@@ -376,6 +453,33 @@ class Handler(BaseHTTPRequestHandler):
                             + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
             body.append("</section>")
         self.send(200, page_html("Your MaQiaTTo membership", "".join(body)))
+
+    def broker_action(self, p, broker, plan, active, found, action, form):
+        """-> (error message, success message)"""
+        user = (form.get("username") or "").strip()
+        pw, pw2 = form.get("password") or "", form.get("password2") or ""
+        try:
+            if action == "broker-create":
+                if broker or not (active and plan) or found["site"]:
+                    return "A broker can't be created from this page.", ""
+                if pw != pw2:
+                    return "The passwords do not match.", ""
+                brokers.create(p["member_id"], p["tier_id"], user, pw)
+                return "", "Your broker is being set up. It will be ready within a minute."
+            if not broker or p["patron_status"] not in service.PERK_STATUSES or p["deleted"]:
+                return "Your broker can't be changed right now.", ""
+            if action == "broker-add":
+                brokers.add_login(broker["id"], user, pw)
+                return "", f"Login {user} added. It works within a minute."
+            if action == "broker-password":
+                brokers.set_password(broker["id"], user, pw)
+                return "", f"Password of {user} changed. The new one works within a minute."
+            if action == "broker-remove":
+                brokers.remove_login(broker["id"], user)
+                return "", f"Login {user} removed. It stops working within a minute."
+        except brokers.BrokerError as err:
+            return str(err), ""
+        return "Unknown action.", ""
 
     def link_account(self, token, member_id, form):
         """-> (message, linked email or None)"""
@@ -468,6 +572,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"<td>{nxt}</td><td>{e(status)}<br><span class=muted>{e(r['last_charge_status'])} "
                 f"{e(date(r['last_charge_date']))}</span></td><td>{'<br>'.join(acc) or '-'}</td><td>{page}</td></tr>")
         out.append("</table></div></section>")
+        out.append(_admin_brokers(known))
         events = store.query("SELECT ev.received_at, ev.event, ev.signature_ok, ev.processed, p.full_name "
                              "FROM events ev LEFT JOIN patrons p USING (member_id) ORDER BY ev.id DESC LIMIT 15")
         out.append("<section class=card><h2>Latest Patreon notifications</h2><div class=scroll><table>"
@@ -478,6 +583,38 @@ class Handler(BaseHTTPRequestHandler):
                        f"<td>{'yes' if ev['processed'] else 'no'}</td></tr>")
         out.append("</table></div></section>")
         return page_html("MaQiaTTo patrons", "".join(out), wide=True)
+
+
+def _admin_brokers(known):
+    rows = store.query("SELECT b.*, p.full_name, p.patron_status, p.tier_id FROM brokers b "
+                       "LEFT JOIN patrons p USING (member_id) ORDER BY b.id")
+    n_logins = {r["broker_id"]: r["n"] for r in
+                store.query("SELECT broker_id, COUNT(*) n FROM broker_users GROUP BY broker_id")}
+    out = ["<section class=card><h2>Private brokers</h2>"
+           f"<p class=muted>Containers mqc-&lt;n&gt; on {e(config.PRIVATE_HOST)}, applied by the host every minute "
+           "(maqctl brokers-apply). Nothing is stopped automatically: stop brokers of ended memberships here.</p>"]
+    if not rows:
+        return "".join(out) + "<p>None yet.</p></section>"
+    out.append("<div class=scroll><table><tr><th>#</th><th>Patron</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
+               "<th>On the host</th><th>Logins</th><th></th></tr>")
+    for b in rows:
+        ports = config.broker_ports(b["id"])
+        tier = (known.get(b["tier_id"]) or {}).get("title", "-")
+        host = (f"{e(b['applied_state'] or 'not yet')} (v{e(b['applied_version'])}/{e(b['version'])})"
+                f"<br><span class=muted>{e(b['applied_at'] or '')}</span>"
+                + (f"<br><span class=bad>{e(b['apply_error'])}</span>" if b["apply_error"] else ""))
+        ops = {"active": [("stop", "Stop")], "stopped": [("start", "Start"), ("delete", "Delete")]}.get(b["state"], [])
+        buttons = "".join(
+            f"<form method=post action=/patreon/admin/broker style='display:inline'"
+            + (" onsubmit=\"return confirm('Delete this broker and its stored messages?')\"" if op == "delete" else "")
+            + f"><input type=hidden name=broker_id value='{b['id']}'><input type=hidden name=op value='{op}'>"
+            f"<button class=small>{label}</button></form> " for op, label in ops)
+        out.append(f"<tr><td>{b['id']}</td><td>{e(b['full_name'])}<br><span class=muted>{e(tier)} &middot; "
+                   f"{e(STATUS_TEXT.get(b['patron_status'], b['patron_status']))}</span></td>"
+                   f"<td>{min(ports.values())}-{max(ports.values())}</td><td>{e(b['max_conn'])} conn, "
+                   f"{e(b['mem_mb'])} MB</td><td>{e(b['state'])}</td><td>{host}</td>"
+                   f"<td>{n_logins.get(b['id'], 0)}</td><td>{buttons}</td></tr>")
+    return "".join(out) + "</table></div></section>"
 
 
 def serve():
