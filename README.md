@@ -49,6 +49,8 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
 - `/p/<token>` – each active paying patron's private page: tier, status, a change booked for the next billing
   date (from the pledge history), and a form that creates the website account plus broker login on the tier's
   broker. `TIER_TENANT` in `control/compose.yml` maps tiers to tenants. Accounts are never disabled automatically yet.
+- `/patreon/join` – where br5's `/signup` and `/register` redirect (Caddy). Signup on br5 is closed;
+  paid accounts are created only from patrons' private pages. maqiatto.com signup stays open.
 - `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon), and
   the latest webhook events. HTTP Basic: `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
 

@@ -88,6 +88,19 @@ def account_block(tenant, broker_user, email):
             f"Configuration page.</p>")
 
 
+# Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
+JOIN_PAGE = page_html("MaQiaTTo paid broker", (
+    "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
+    "<section class=card><p>The paid broker is for members of the <b>Supporters with Privileges</b> and "
+    "<b>Supporters with Independence</b> tiers.</p><ol>"
+    "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
+    "<li>You'll then receive a private link to create your account.</li></ol>"
+    "<p>Already a member? Use the private link you received, or message us on Patreon if you can't find it.</p>"
+    "<p>Already have an account? <a href='/login'>Log in</a>.</p></section>"
+    "<p class=muted>Looking for the free public broker? Sign up at "
+    "<a href='https://maqiatto.com/signup'>maqiatto.com</a>.</p>"))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "maqiatto-control"
     sys_version = ""
@@ -153,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, "ok", "text/plain")
             if path == "/patreon/admin":
                 return self.admin_ok() and self.send(200, self.admin_page(), scripts=True)
+            if path == "/patreon/join":
+                return self.send(200, JOIN_PAGE)
             m = re.fullmatch(r"/p/([A-Za-z0-9_-]{43})", path)
             if m:
                 return self.customer(m.group(1))

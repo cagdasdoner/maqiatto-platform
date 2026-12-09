@@ -1,9 +1,9 @@
 # Enabled with: maqctl site-enable dedicated
 br5.maqiatto.com {
 	encode gzip
-	# Paid users get sent to /register (the app's page is /signup; its header link is hidden here).
-	redir /register /signup 302
-	redir /register/ /signup 302
+	# Signup is closed here: accounts come from patrons' private pages (control service).
+	@signup path /signup /signup/ /register /register/
+	redir @signup /patreon/join 302
 	# Control service (control/): patrons' private pages, Patreon webhook, admin overview.
 	@control path /p/* /patreon/*
 	handle @control {
