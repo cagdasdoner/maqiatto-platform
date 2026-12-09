@@ -83,6 +83,10 @@ The patron sets each listener's port: MQTT, MQTT over TLS, WebSocket and Secure 
 
 ## API
 
+**Superseded by [api.md](api.md):** one central API at `https://api.maqiatto.com/v1/` for private
+brokers and dedicated servers. The agent below is reachable only from br5. The rest of this section is the
+first sketch, kept for reference.
+
 Base URL: `https://<name>.maqiatto.com/api/v1/`. Every request sends `Authorization: Bearer <token>`.
 - The token is shown once on the patron's page and can be replaced from there.
 - The server and the control database store only its SHA-256.
