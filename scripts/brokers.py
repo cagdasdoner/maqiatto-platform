@@ -8,7 +8,7 @@ private IP on ports PORT_BASE + n*PORT_STEP + 0..3 (MQTT, MQTT over TLS, WebSock
 WebSocket) with br5's Let's Encrypt certificate. Its files are in <root>/brokers/<n>/:
 config/ (mosquitto.conf, passwd, certs/; read-only in the container) and data/ (persistence).
 
-Brokers with their own name (Supporters with Identity) also get a Caddy site <name>.maqiatto.com
+Brokers with their own name (tiers in NAME_TIERS) also get a Caddy site <name>.maqiatto.com
 (written to <root>/brokers/caddy/brokers.caddy, imported by core/Caddyfile): Caddy obtains the name's
 certificate and passes Secure WebSocket on port 443 to the broker. Once the certificate is in Caddy's
 storage the broker's TLS ports use it instead of br5's.
@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 
 ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
@@ -313,6 +314,66 @@ def apply():
         sql(" ".join(updates))
 
 
+def backup(out):
+    """Nightly, from `maqctl backup`: save each private broker's data (mosquitto.db: retained messages,
+    sessions, queued messages) as <out>/brokers/mqc-<n>.tar.gz and record backup_at. Logins and names
+    are in the control database, which `maqctl backup` dumps too. Mosquitto writes mosquitto.db.new and
+    renames it, so the file read here is always complete (at most autosave_interval old)."""
+    dest = os.path.join(out, "brokers")
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    saved = []
+    for b in load():
+        data = os.path.join(BASE, str(b["id"]), "data")
+        if b["state"] == "deleted" or not os.path.isdir(data):
+            continue
+        path = os.path.join(dest, f"mqc-{b['id']}.tar.gz")
+        try:
+            with tarfile.open(path + ".new", "w:gz") as tar:
+                for f in sorted(os.listdir(data)):
+                    full = os.path.join(data, f)
+                    if os.path.isfile(full) and not os.path.islink(full) and not f.endswith(".new"):
+                        tar.add(full, arcname=f)
+            os.chmod(path + ".new", 0o600)
+            os.replace(path + ".new", path)
+            saved.append(int(b["id"]))
+        except Exception as exc:  # one broker's problem must not stop the others
+            log(f"mqc-{b['id']}: BACKUP FAILED {exc}")
+    if saved:
+        sql(f"UPDATE brokers SET backup_at=UTC_TIMESTAMP() WHERE id IN ({','.join(map(str, saved))})")
+    print(f"private brokers saved: {len(saved)}")
+
+
+def restore(broker_id, archive):
+    """`maqctl broker-restore`: replace broker n's data with a backup. The broker is stopped while the
+    files are swapped; its data from before the restore is kept in <root>/brokers/<n>/data.before-restore."""
+    name, d = f"mqc-{broker_id}", os.path.join(BASE, str(broker_id))
+    data, prev = os.path.join(d, "data"), os.path.join(d, "data.before-restore")
+    if not os.path.isdir(data):
+        sys.exit(f"broker {broker_id} has no data directory on this host")
+    with tarfile.open(archive, "r:gz") as tar:
+        members = tar.getmembers()
+        for m in members:
+            if not m.isfile() or "/" in m.name or m.name.startswith("."):
+                sys.exit(f"unexpected entry in {archive}: {m.name!r}")
+        c = inspect(name)
+        running = bool(c and c["State"]["Running"])
+        if running:
+            docker("stop", "-t", "10", name)
+        shutil.rmtree(prev, ignore_errors=True)
+        os.rename(data, prev)
+        os.mkdir(data)
+        ensure(data, UID, GID, 0o700)
+        for m in members:
+            target = os.path.join(data, m.name)
+            with tar.extractfile(m) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            ensure(target, UID, GID, 0o600)
+    if running:
+        docker("start", name)
+    log(f"{name}: data restored from {archive} ({len(members)} file(s)); previous data in {prev}"
+        + ("" if running else "; the broker was not running and was left stopped"))
+
+
 def status():
     rows = load()
     print(f"{'#':>4}  {'ports':<11}  {'wanted':<8} {'applied':<16} {'container':<10} logins name")
@@ -331,4 +392,12 @@ def status():
 
 
 if __name__ == "__main__":
-    status() if "--status" in sys.argv else apply()
+    if "--status" in sys.argv:
+        status()
+    elif "--backup" in sys.argv:
+        backup(sys.argv[sys.argv.index("--backup") + 1])
+    elif "--restore" in sys.argv:
+        i = sys.argv.index("--restore")
+        restore(int(sys.argv[i + 1]), sys.argv[i + 2])
+    else:
+        apply()

@@ -77,7 +77,7 @@ SCHEMA = [
         pw_hash VARCHAR(255) NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (broker_id, username))""",
-    # Own names (Identity). name_applied = the name whose certificate the broker uses now.
+    # Own names (tiers in NAME_TIERS). name_applied = the name whose certificate the broker uses now.
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name VARCHAR(63) NULL UNIQUE",
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name_set_at DATETIME NULL",
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name_applied VARCHAR(63) NULL",
@@ -87,6 +87,8 @@ SCHEMA = [
         name VARCHAR(63) PRIMARY KEY,
         broker_id INT NOT NULL,
         until DATETIME NOT NULL)""",
+    # Set by the nightly `maqctl backup` (host) when it saved the broker's data.
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS backup_at DATETIME NULL",
 ]
 
 

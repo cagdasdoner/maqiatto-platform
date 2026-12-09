@@ -169,7 +169,11 @@ def broker_block(b, names, error, ok, manage, identity=False):
               f"few minutes. Until then, use {e(config.PRIVATE_HOST)}.</dd>" if b["name"] and not named else "")
            + f"{ports}"
            f"<dt>Limits</dt><dd>{e(b['max_conn'])} connections per port, messages up to "
-           f"{brokers.MAX_PACKET_MB} MB</dd></dl>",
+           f"{brokers.MAX_PACKET_MB} MB</dd>"
+           f"<dt>Backups</dt><dd>Stored messages and sessions are saved every night and kept for 7 days"
+           + (f" (last: {e(b['backup_at'].strftime('%Y-%m-%d %H:%M'))} UTC)" if b.get("backup_at") else
+              " (the first one runs tonight)")
+           + ". To restore one, message us on Patreon.</dd></dl>",
            f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
            f"the system's certificates work as they are. WebSocket clients can use any path, such as /mqtt.</p>"]
     if error:
@@ -440,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
         if broker:
             manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
-                                     brokers.has_identity(p["tier_id"])))
+                                     brokers.has_names(p["tier_id"])))
         elif found["site"] and found["broker_user"]:
             body.append(account_block(tenant, found["broker_user"], email,
                                       perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
@@ -450,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
                         f"</a> to set up your broker login.</p>")
         elif active and plan:
             body.append(create_broker_form(broker_error, form if action == "broker-create" else None,
-                                           brokers.has_identity(p["tier_id"])))
+                                           brokers.has_names(p["tier_id"])))
         elif active:
             t = config.TENANTS[tenant]
             body.append(

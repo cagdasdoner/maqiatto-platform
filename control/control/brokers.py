@@ -23,7 +23,7 @@ class BrokerError(Exception):
     pass
 
 
-# Own names (Supporters with Identity): <name>.maqiatto.com
+# Own names (tiers in NAME_TIERS): <name>.maqiatto.com
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 RESERVED = set("""www br5 mail email smtp imap pop pop3 mx ns ftp sftp webmail autodiscover autoconfig cpanel
     api app apps admin administrator root host server broker brokers mqtt mqtts ws wss tls ssl status dashboard
@@ -52,8 +52,8 @@ def check_login(username):
         raise BrokerError("A login name is 1 to 64 characters: letters, digits and . _ @ + -")
 
 
-def has_identity(tier_id):
-    return bool(tier_id) and str(tier_id) in config.identity_tiers()
+def has_names(tier_id):
+    return bool(tier_id) and str(tier_id) in config.name_tiers()
 
 
 def fqdn(name):
@@ -89,7 +89,7 @@ def hold_name(name, broker_id):
 
 
 def set_name(broker, tier_id, name):
-    if not has_identity(tier_id):
+    if not has_names(tier_id):
         raise BrokerError("Your own name is part of a higher tier.")
     name = name.strip().lower()
     if name == broker["name"]:
@@ -135,7 +135,7 @@ def create(member_id, tier_id, username, password, name=None):
         raise BrokerError("You already have a broker.")
     name = (name or "").strip().lower() or None
     if name:
-        if not has_identity(tier_id):
+        if not has_names(tier_id):
             raise BrokerError("Your own name is part of a higher tier.")
         check_name(name)
     with store.connect() as c, c.cursor() as cur:
@@ -202,8 +202,8 @@ def set_state(broker_id, state):
 
 
 def sync_plans():
-    """Follow tier changes (e.g. Identity -> Privileges): limits, and the own name, which only the
-    Identity tiers include (it is held 30 days for the broker, so an upgrade can take it back).
+    """Follow tier changes: limits, and the own name, which only the tiers in NAME_TIERS include
+    (it is held 30 days for the broker, so an upgrade can take it back).
     A patron whose tier no longer includes a broker keeps it, name included, until the admin stops
     it (no automatic disabling yet)."""
     for b in store.query("SELECT b.id, b.max_conn, b.mem_mb, b.name, p.tier_id FROM brokers b "
@@ -215,7 +215,7 @@ def sync_plans():
             store.execute("UPDATE brokers SET max_conn=%s, mem_mb=%s, version=version+1 WHERE id=%s",
                           (plan[0], plan[1], b["id"]))
             log.info("private broker %s limits changed to %s", b["id"], plan)
-        if b["name"] and not has_identity(b["tier_id"]):
+        if b["name"] and not has_names(b["tier_id"]):
             hold_name(b["name"], b["id"])
             store.execute("UPDATE brokers SET name=NULL, version=version+1 WHERE id=%s", (b["id"],))
             log.info("private broker %s lost its name %s (tier %s)", b["id"], b["name"], b["tier_id"])

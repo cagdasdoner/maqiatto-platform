@@ -11,7 +11,8 @@
 #   maqctl site-enable|site-disable <t>  route the tenant's website through caddy
 #   maqctl certsync                      copy caddy certs into tenant brokers (restart on change)
 #   maqctl install-cert <t> <fullchain> <privkey>  seed a broker cert until caddy has its own
-#   maqctl backup                        dump every tenant's MariaDB + Mongo data (keeps 7 days)
+#   maqctl backup                        dump every tenant's MariaDB + Mongo data and the private
+#                                        brokers' data (keeps 7 days)
 #   maqctl add-ip <private-ip>           configure an extra private IP on eth0 (persistent)
 #   maqctl cron-install                  install the certsync/backup cron jobs
 #   maqctl control-init [patreon.env]    secrets + DB/Mongo users for the control service (Patreon)
@@ -20,6 +21,7 @@
 #   maqctl perk <t> list|add <user>|del <user>   manual "no topic prefix" perks (ACL_MODE=prefix)
 #   maqctl brokers-apply                 start/stop/update patrons' private brokers (cron: every minute)
 #   maqctl brokers                       list private brokers and their containers
+#   maqctl broker-restore <n> [stamp]    restore broker n's data from a backup (no stamp: list them)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -306,6 +308,20 @@ cmd_control_init() { # control-init [file with PATREON_* lines]; first run needs
   log "control service: MariaDB user, grants and Mongo user ready"
 }
 
+cmd_broker_restore() {
+  local n="${1:-}" stamp="${2:-}" f
+  [[ "$n" =~ ^[0-9]+$ ]] || die "usage: maqctl broker-restore <n> [stamp]"
+  if [[ -z "$stamp" ]]; then
+    for f in "$BACKUP_DIR"/*/brokers/mqc-"$n".tar.gz; do
+      if [[ -f "$f" ]]; then basename "$(dirname "$(dirname "$f")")"; fi
+    done
+    return
+  fi
+  f="$BACKUP_DIR/$stamp/brokers/mqc-$n.tar.gz"
+  [[ -f "$f" ]] || die "no backup $f (list them with: maqctl broker-restore $n)"
+  flock -w 300 /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" --restore "$n" "$f"
+}
+
 cmd_backup() {
   local stamp out d t db mdb
   stamp="$(date +%Y%m%d-%H%M)"; out="$BACKUP_DIR/$stamp"
@@ -320,6 +336,9 @@ cmd_backup() {
   done
   if [[ -f "$ROOT/control/secrets.env" ]]; then
     "${CORE[@]}" exec -T mariadb mariadb-dump -uroot -p"$(core_var MARIADB_ROOT_PASSWORD)"       --single-transaction maqiatto_control | gzip > "$out/mysql_control.sql.gz"
+    # Private brokers' data; waits for a running brokers-apply so no broker is deleted meanwhile.
+    flock -w 300 /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" --backup "$out" \
+      || log "WARNING: private brokers' backup failed"
   fi
   find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
   log "backup written to $out"; ls -la "$out"
@@ -350,8 +369,9 @@ case "$cmd" in
   perk)         cmd_perk "$@" ;;
   brokers-apply) exec flock -n /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" ;;
   brokers)      python3 "$ROOT/scripts/brokers.py" "$ROOT" --status ;;
+  broker-restore) cmd_broker_restore "$@" ;;
   control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
                 "${CONTROL[@]}" up -d --build ;;
   control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
-  *) sed -n '2,22p' "$0"; exit 1 ;;
+  *) sed -n '2,24p' "$0"; exit 1 ;;
 esac
