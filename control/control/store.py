@@ -89,6 +89,28 @@ SCHEMA = [
         until DATETIME NOT NULL)""",
     # Set by the nightly `maqctl backup` (host) when it saved the broker's data.
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS backup_at DATETIME NULL",
+    # Bridges of private brokers. remote_password must be readable (mosquitto needs it in its config);
+    # it is never shown again. topics: JSON [{dir: out|in, topic, qos, local, remote}].
+    # state/detail are written by the host (scripts/brokers.py) from the broker's own status topic.
+    """CREATE TABLE IF NOT EXISTS broker_bridges (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        broker_id INT NOT NULL,
+        label VARCHAR(40) NOT NULL DEFAULT '',
+        host VARCHAR(253) NOT NULL,
+        port INT NOT NULL,
+        tls TINYINT(1) NOT NULL DEFAULT 1,
+        remote_user VARCHAR(512) NULL,
+        remote_password VARCHAR(512) NULL,
+        client_id VARCHAR(64) NULL,
+        ca_pem TEXT NULL,
+        cert_pem TEXT NULL,
+        key_pem TEXT NULL,
+        topics TEXT NOT NULL,
+        state VARCHAR(16) NULL,
+        detail VARCHAR(300) NULL,
+        state_at DATETIME NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY (broker_id))""",
 ]
 
 

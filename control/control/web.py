@@ -61,6 +61,11 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left
 border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}code{font-size:13px}input.link{font-size:12px;padding:5px 6px;min-width:260px}
 form.inline{display:flex;gap:6px;align-items:center;margin:0}form.inline input{flex:1;min-width:110px;padding:5px 8px}form.inline button{margin:0}
+textarea,select{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);
+color:var(--ink);font:12px/1.4 ui-monospace,Consolas,monospace}select{font:inherit;width:auto}
+td input[type=text]{padding:5px 7px;min-width:90px}label.check{font-weight:400}label.check input{margin-right:6px}
+.bridge{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0}.bridge h3{font-size:15px;margin:0 0 8px}
+details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}
 """
 
 
@@ -153,7 +158,7 @@ def create_broker_form(message, form, identity=False):
             f"<button type=submit>Create my broker</button></form>")
 
 
-def broker_block(b, names, error, ok, manage, identity=False):
+def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=None):
     text, cls = brokers.status(b)
     named = bool(b["name"]) and b["name_applied"] == b["name"]
     host = brokers.fqdn(b["name"]) if named else config.PRIVATE_HOST
@@ -211,6 +216,119 @@ def broker_block(b, names, error, ok, manage, identity=False):
                    "<label for=add_pw>Its password</label><input id=add_pw name=password type=password required "
                    "minlength=8 maxlength=128 autocomplete=new-password>"
                    "<button type=submit>Add login</button></form>")
+    out.append(bridges_block(b, manage, bridge_form_data))
+    return "".join(out)
+
+
+def bridge_topics_html(b, br):
+    rows = []
+    for r in br["topics"]:
+        here, there = e(r["local"] + r["topic"]), e(r["remote"] + r["topic"])
+        arrow = (f"<code>{here}</code> &rarr; <code>{there}</code>" if r["dir"] == "out"
+                 else f"<code>{there}</code> &rarr; <code>{here}</code>")
+        rows.append(f"<tr><td>{'out' if r['dir'] == 'out' else 'in'}</td><td>{arrow}</td><td>{r['qos']}</td></tr>")
+    return ("<div class=scroll><table><tr><th>Direction</th><th>Topics (from &rarr; to)</th><th>QoS</th></tr>"
+            + "".join(rows) + "</table></div>")
+
+
+def bridge_form(b, br=None, data=None):
+    """Add (br None) or change form. data = what the patron just submitted (shown again after an error)."""
+    v = dict(data or {})
+    if br and not data:
+        v = {"b_label": br["label"], "b_host": br["host"], "b_port": str(br["port"]), "b_tls": "1" if br["tls"] else "",
+             "b_user": br["remote_user"] or "", "b_clientid": br["client_id"] or ""}
+        for i, r in enumerate(br["topics"]):
+            v.update({f"dir_{i}": r["dir"], f"topic_{i}": r["topic"], f"qos_{i}": str(r["qos"]),
+                      f"local_{i}": r["local"], f"remote_{i}": r["remote"]})
+    elif not data:
+        v = {"b_port": "8883", "b_tls": "1"}
+    used = sum(1 for i in range(brokers.MAX_BRIDGE_TOPICS) if v.get(f"topic_{i}"))
+    n_rows = min(brokers.MAX_BRIDGE_TOPICS, max(used + 2, 3))
+    f = lambda k: e(v.get(k) or "")  # noqa: E731
+    sid = br["id"] if br else "new"
+    rows = []
+    for i in range(n_rows):
+        d = v.get(f"dir_{i}") or "out"
+        q = v.get(f"qos_{i}") or "0"
+        rows.append(
+            f"<tr><td><select name=dir_{i} aria-label='Direction'>"
+            + "".join(f"<option value={o}{' selected' if d == o else ''}>{o}</option>" for o in ("out", "in"))
+            + f"</select></td><td><input type=text name=topic_{i} value='{f(f'topic_{i}')}' maxlength=200 "
+            f"placeholder='sensors/#' aria-label='Topic'></td><td><select name=qos_{i} aria-label='QoS'>"
+            + "".join(f"<option{' selected' if q == o else ''}>{o}</option>" for o in ("0", "1", "2"))
+            + f"</select></td><td><input type=text name=local_{i} value='{f(f'local_{i}')}' maxlength=100 "
+            f"aria-label='Prefix here'></td><td><input type=text name=remote_{i} value='{f(f'remote_{i}')}' "
+            f"maxlength=100 aria-label='Prefix there'></td></tr>")
+    saved_pw = bool(br and br["remote_password"])
+    saved_cert = bool(br and (br["cert_pem"] or br["ca_pem"]))
+    return (
+        f"<form method=post><input type=hidden name=action value=broker-bridge-save>"
+        + (f"<input type=hidden name=bridge_id value={br['id']}>" if br else "")
+        + f"<label for=bl_{sid}>Name (for you)</label><input id=bl_{sid} name=b_label type=text maxlength=40 "
+        f"value='{f('b_label')}' placeholder='for example: AWS IoT'>"
+        f"<label for=bh_{sid}>Other broker's host</label><input id=bh_{sid} name=b_host type=text required "
+        f"maxlength=253 value='{f('b_host')}' placeholder='broker.example.com'>"
+        f"<label for=bp_{sid}>Port</label><input id=bp_{sid} name=b_port type=text required inputmode=numeric "
+        f"pattern='[0-9]{{1,5}}' value='{f('b_port')}'>"
+        f"<label class=check><input type=checkbox name=b_tls value=1{' checked' if v.get('b_tls') else ''}> "
+        f"Use TLS (the other broker's certificate is checked)</label>"
+        f"<label for=bu_{sid}>Login there (optional)</label><input id=bu_{sid} name=b_user type=text "
+        f"maxlength=512 value='{f('b_user')}' autocomplete=off>"
+        f"<label for=bw_{sid}>Password there</label><input id=bw_{sid} name=b_pass type=password maxlength=512 "
+        f"autocomplete=new-password placeholder='{'saved: leave empty to keep it' if saved_pw else ''}'>"
+        f"<label for=bc_{sid}>Client id there (optional)</label><input id=bc_{sid} name=b_clientid type=text "
+        f"maxlength=64 value='{f('b_clientid')}' placeholder='maqiatto-{b['id']}-{br['id'] if br else 'N'}'>"
+        f"<p class=muted style='margin:14px 0 4px'>Topics: <b>out</b> sends messages published here to the other "
+        f"broker, <b>in</b> brings the other broker's messages here. A prefix is put in front of the topic on that "
+        f"side: with prefix there <code>site1/</code>, <code>sensors/t</code> here is <code>site1/sensors/t</code> "
+        f"there. The same topics can't go both ways (that would loop).</p>"
+        f"<div class=scroll><table><tr><th>Direction</th><th>Topic</th><th>QoS</th><th>Prefix here</th>"
+        f"<th>Prefix there</th></tr>{''.join(rows)}</table></div>"
+        f"<details><summary>Certificates (optional, for example for AWS IoT)</summary>"
+        + ("<p class=muted>Certificates are saved. Paste new ones to replace them.</p>"
+           "<label class=check><input type=checkbox name=b_clear_cert value=1> Remove the saved certificates</label>"
+           if saved_cert else "")
+        + f"<label for=ba_{sid}>CA certificate of the other broker (only if it isn't from a public CA)</label>"
+        f"<textarea id=ba_{sid} name=b_ca rows=3 placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
+        f"<label for=bt_{sid}>Client certificate</label><textarea id=bt_{sid} name=b_cert rows=3 "
+        f"placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
+        f"<label for=bk_{sid}>Its private key (unencrypted)</label><textarea id=bk_{sid} name=b_key rows=3 "
+        f"placeholder='-----BEGIN PRIVATE KEY-----'></textarea></details>"
+        f"<button type=submit>{'Save bridge' if br else 'Add bridge'}</button>"
+        f"<span class=muted> Saving restarts your broker; clients reconnect within seconds.</span></form>")
+
+
+def bridges_block(b, manage, data=None):
+    items = brokers.bridges(b["id"])
+    if not items and not manage:
+        return ""
+    out = ["<h2 style='margin-top:22px'>Bridges</h2>"
+           "<p>A bridge connects your broker to another MQTT broker (another server of yours, AWS IoT, HiveMQ "
+           "Cloud and so on) and copies the topics you choose, in either direction.</p>"]
+    editing = (data or {}).get("bridge_id")
+    for br in items:
+        text, cls = brokers.bridge_status(br, b)
+        cid = br["client_id"] or f"maqiatto-{b['id']}-{br['id']}"
+        out.append(f"<div class=bridge><h3>{e(br['label'] or br['host'])}</h3><dl>"
+                   f"<dt>Status</dt><dd class={cls}>{e(text)}</dd>"
+                   f"<dt>Other broker</dt><dd><code>{e(br['host'])}:{br['port']}</code> "
+                   f"{'with TLS' if br['tls'] else 'without TLS'}</dd>"
+                   f"<dt>Login there</dt><dd>{e(br['remote_user']) if br['remote_user'] else 'none'}</dd>"
+                   f"<dt>Client id there</dt><dd><code>{e(cid)}</code></dd></dl>"
+                   + bridge_topics_html(b, br))
+        if manage:
+            mine = editing == str(br["id"])
+            out.append(f"<details{' open' if mine else ''}><summary>Change this bridge</summary>"
+                       + bridge_form(b, br, data if mine else None) + "</details>"
+                       f"<form method=post class=inline style='margin-top:8px'>"
+                       f"<input type=hidden name=action value=broker-bridge-remove>"
+                       f"<input type=hidden name=bridge_id value={br['id']}>"
+                       f"<button class=small>Remove bridge</button></form>")
+        out.append("</div>")
+    if manage and len(items) < brokers.MAX_BRIDGES:
+        new = data is not None and not editing
+        out.append(f"<details{' open' if new or not items else ''}><summary>Add a bridge</summary>"
+                   + bridge_form(b, None, data if new else None) + "</details>")
     return "".join(out)
 
 
@@ -266,7 +384,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(n)
 
     def form(self):
-        return {k: v[0] for k, v in urllib.parse.parse_qs(self.body(20_000).decode("utf-8", "replace")).items()}
+        # 64 KB: a bridge form can carry a CA, a client certificate and its key.
+        return {k: v[0] for k, v in urllib.parse.parse_qs(self.body(65_536).decode("utf-8", "replace")).items()}
 
     def admin_ok(self):
         auth = self.headers.get("Authorization", "")
@@ -444,7 +563,8 @@ class Handler(BaseHTTPRequestHandler):
         if broker:
             manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
-                                     brokers.has_names(p["tier_id"])))
+                                     brokers.has_names(p["tier_id"]),
+                                     form if action == "broker-bridge-save" and broker_error else None))
         elif found["site"] and found["broker_user"]:
             body.append(account_block(tenant, found["broker_user"], email,
                                       perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
@@ -519,6 +639,14 @@ class Handler(BaseHTTPRequestHandler):
             if action == "broker-remove":
                 brokers.remove_login(broker["id"], user)
                 return "", f"Login {user} removed. It stops working within a minute."
+            if action == "broker-bridge-save":
+                brokers.save_bridge(broker, form)
+                return "", ("Bridge saved. Your broker restarts with it within a minute; the bridge's status "
+                            "shows here a minute after that.")
+            if action == "broker-bridge-remove":
+                bid = form.get("bridge_id") or ""
+                brokers.remove_bridge(broker["id"], int(bid) if bid.isdigit() else 0)
+                return "", "Bridge removed. Your broker restarts without it within a minute."
         except brokers.BrokerError as err:
             return str(err), ""
         return "Unknown action.", ""

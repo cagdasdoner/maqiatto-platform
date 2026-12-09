@@ -14,7 +14,7 @@
 #   maqctl backup                        dump every tenant's MariaDB + Mongo data and the private
 #                                        brokers' data (keeps 7 days)
 #   maqctl add-ip <private-ip>           configure an extra private IP on eth0 (persistent)
-#   maqctl cron-install                  install the certsync/backup cron jobs
+#   maqctl cron-install                  install the cron jobs and the brokers' egress filter unit
 #   maqctl control-init [patreon.env]    secrets + DB/Mongo users for the control service (Patreon)
 #   maqctl control-up                    build and (re)start the control service
 #   maqctl control-webhook               register the Patreon webhook (stores its secret)
@@ -121,6 +121,24 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 41 2 * * * root $ROOT/scripts/maqctl backup >> /var/log/maqiatto-cron.log 2>&1
 CRON
   log "installed /etc/cron.d/maqiatto"
+  # The private brokers' egress filter (iptables) is not persistent: set it at boot, before Docker
+  # starts the brokers. brokers-apply checks it every minute too.
+  cat > /etc/systemd/system/maqiatto-egress.service <<EOF
+[Unit]
+Description=MaQiaTTo: private brokers may not connect to private or local addresses (iptables)
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 $ROOT/scripts/brokers.py $ROOT --egress
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now maqiatto-egress.service
+  log "installed maqiatto-egress.service (runs at boot, before docker)"
 }
 
 cmd_build() {

@@ -6,10 +6,13 @@ scripts/brokers.py), so a compromise of this internet-facing service can't run c
 """
 import base64
 import hashlib
+import ipaddress
+import json
 import logging
 import os
 import re
 import socket
+import time
 
 from . import config, store
 
@@ -186,6 +189,208 @@ def remove_login(broker_id, username):
         raise BrokerError("A broker needs at least one login. Change its password instead.")
     store.execute("DELETE FROM broker_users WHERE broker_id=%s AND username=%s", (broker_id, username))
     bump(broker_id)
+
+
+# --- Bridges: the broker connects out to another broker and copies chosen topics in or out. ---------
+# Every check here is repeated where it matters on the host: scripts/brokers.py re-validates what it
+# writes into mosquitto.conf, and an iptables rule stops the brokers (uid 1883) from opening
+# connections to private, loopback and link-local addresses whatever DNS says later.
+MAX_BRIDGES = 3
+MAX_BRIDGE_TOPICS = 10
+MAX_BRIDGE_CHANGES_PER_DAY = 30   # every change restarts the broker
+HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9._:@-]{1,64}$")
+SECRET_RE = re.compile(r"^[\x21-\x7e]{1,512}$")          # printable ASCII, no spaces (mosquitto.conf)
+TOPIC_TEXT_RE = re.compile(r"^[^\s\"\x00-\x1f\x7f]{1,200}$")   # no whitespace, quotes or control characters
+BLOCKED_PORTS = {0, 22, 23, 25, 53, 110, 111, 135, 139, 143, 445, 465, 587, 993, 995, 2049, 2375, 2376,
+                 3306, 5432, 6379, 9200, 11211, 27017}
+PEM_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----")
+PEM_KEY_RE = re.compile(r"^-----BEGIN (RSA |EC )?PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END (RSA |EC )?PRIVATE KEY-----$")
+_bridge_changes = {}
+
+
+def bridges(broker_id):
+    out = store.query("SELECT * FROM broker_bridges WHERE broker_id=%s ORDER BY id", (broker_id,))
+    for b in out:
+        b["topics"] = json.loads(b["topics"] or "[]")
+    return out
+
+
+def check_filter(topic, what):
+    if not TOPIC_TEXT_RE.match(topic):
+        raise BrokerError(f"{what} '{topic[:40]}': 1 to 200 characters, without spaces or quotes.")
+    if topic.startswith("$"):
+        raise BrokerError(f"{what} '{topic[:40]}': topics starting with $ can't be bridged.")
+    levels = topic.split("/")
+    for i, level in enumerate(levels):
+        if ("#" in level and (level != "#" or i != len(levels) - 1)) or ("+" in level and level != "+"):
+            raise BrokerError(f"{what} '{topic[:40]}': # only as the whole last level, + only as a whole level.")
+
+
+def check_prefix(prefix, what):
+    if prefix and (not TOPIC_TEXT_RE.match(prefix) or "#" in prefix or "+" in prefix or prefix.startswith("$")
+                   or len(prefix) > 100):
+        raise BrokerError(f"{what} '{prefix[:40]}': up to 100 characters, no wildcards, spaces, quotes or leading $.")
+
+
+def filters_overlap(a, b):
+    """True if some topic matches both MQTT filters."""
+    x, y = a.split("/"), b.split("/")
+    for i in range(max(len(x), len(y))):
+        p, q = (x[i] if i < len(x) else None), (y[i] if i < len(y) else None)
+        if p == "#" or q == "#":
+            return True
+        if p is None or q is None:
+            return False
+        if p != q and p != "+" and q != "+":
+            return False
+    return True
+
+
+def check_bridge_host(host, port):
+    if not HOST_RE.match(host) or host.replace(".", "").isdigit() and host.count(".") != 3:
+        raise BrokerError("The host is a name like broker.example.com or an IPv4 address.")
+    if not 1 <= port <= 65535 or port in BLOCKED_PORTS:
+        raise BrokerError("This port can't be used for a bridge.")
+    try:
+        addrs = {a[4][0] for a in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)}
+    except socket.gaierror:
+        raise BrokerError(f"{host} can't be found (DNS).") from None
+    if not addrs or any(not ipaddress.ip_address(a).is_global for a in addrs):
+        raise BrokerError("Bridges can only reach public internet addresses.")
+
+
+def parse_bridge_topics(form):
+    rules = []
+    for i in range(MAX_BRIDGE_TOPICS):
+        topic = (form.get(f"topic_{i}") or "").strip()
+        if not topic:
+            continue
+        direction = form.get(f"dir_{i}") or "out"
+        if direction not in ("out", "in"):
+            raise BrokerError("Direction is out (to the other broker) or in (from it).")
+        qos = int(form.get(f"qos_{i}") or 0) if (form.get(f"qos_{i}") or "0").isdigit() else -1
+        if qos not in (0, 1, 2):
+            raise BrokerError("QoS is 0, 1 or 2.")
+        local, remote = (form.get(f"local_{i}") or "").strip(), (form.get(f"remote_{i}") or "").strip()
+        check_filter(topic, "Topic")
+        check_prefix(local, "Prefix here")
+        check_prefix(remote, "Prefix there")
+        rules.append({"dir": direction, "topic": topic, "qos": qos, "local": local, "remote": remote})
+    if not rules:
+        raise BrokerError("Add at least one topic to bridge.")
+    return rules
+
+
+def check_loops(rules_by_bridge):
+    """A message sent out must never come back in: on one remote broker, no 'in' filter may overlap an
+    'out' filter (seen from the remote side, after prefixes). Bridges to the same host:port count as one."""
+    outs = [(k, r["remote"] + r["topic"]) for k, rules in rules_by_bridge for r in rules if r["dir"] == "out"]
+    ins = [(k, r["remote"] + r["topic"]) for k, rules in rules_by_bridge for r in rules if r["dir"] == "in"]
+    for _, o in outs:
+        for _, i in ins:
+            if filters_overlap(o, i):
+                raise BrokerError(f"'{i}' (in) overlaps '{o}' (out) on the other broker: messages would go round "
+                                  f"in a loop. Use different topics for each direction.")
+
+
+def check_pem(form):
+    ca, cert, key = ((form.get(k) or "").strip().replace("\r\n", "\n") for k in ("b_ca", "b_cert", "b_key"))
+    if ca and (len(ca) > 16000 or not PEM_CERT_RE.search(ca) or PEM_CERT_RE.sub("", ca).strip()):
+        raise BrokerError("The CA certificate must be one or more PEM certificates (-----BEGIN CERTIFICATE-----).")
+    if bool(cert) != bool(key):
+        raise BrokerError("A client certificate needs its private key, and the other way round.")
+    if cert and (len(cert) > 16000 or not PEM_CERT_RE.search(cert) or PEM_CERT_RE.sub("", cert).strip()):
+        raise BrokerError("The client certificate must be a PEM certificate (-----BEGIN CERTIFICATE-----).")
+    if key and (len(key) > 8000 or not PEM_KEY_RE.match(key)):
+        raise BrokerError("The private key must be an unencrypted PEM key (-----BEGIN PRIVATE KEY-----).")
+    return ca or None, cert or None, key or None
+
+
+def _count_change(broker_id):
+    now = time.time()
+    recent = [t for t in _bridge_changes.get(broker_id, []) if now - t < 86400]
+    if len(recent) >= MAX_BRIDGE_CHANGES_PER_DAY:
+        raise BrokerError("Too many bridge changes today. Please try again tomorrow.")
+    _bridge_changes[broker_id] = recent + [now]
+
+
+def save_bridge(broker, form):
+    """Add (no bridge_id) or change a bridge from the patron's form. -> the bridge id."""
+    bid = int(form["bridge_id"]) if (form.get("bridge_id") or "").isdigit() else None
+    existing = {b["id"]: b for b in bridges(broker["id"])}
+    old = existing.get(bid) if bid else None
+    if bid and not old:
+        raise BrokerError("This bridge doesn't exist.")
+    if not bid and len(existing) >= MAX_BRIDGES:
+        raise BrokerError(f"A broker can have at most {MAX_BRIDGES} bridges.")
+    label = (form.get("b_label") or "").strip()[:40]
+    host = (form.get("b_host") or "").strip().lower().rstrip(".")
+    port = int(form.get("b_port")) if (form.get("b_port") or "").isdigit() else 0
+    tls = form.get("b_tls") == "1"
+    user = (form.get("b_user") or "").strip()
+    password = form.get("b_pass") or ""
+    client_id = (form.get("b_clientid") or "").strip()
+    check_bridge_host(host, port)
+    if user and not SECRET_RE.match(user):
+        raise BrokerError("The remote login is up to 512 characters, without spaces.")
+    if password and not SECRET_RE.match(password):
+        raise BrokerError("The remote password is up to 512 characters, without spaces.")
+    if not user:
+        password = ""
+    elif not password and old and old["remote_user"]:
+        password = old["remote_password"] or ""     # left empty: keep the saved one
+    if client_id and not CLIENT_ID_RE.match(client_id):
+        raise BrokerError("The client id is 1 to 64 characters: letters, digits and . _ : @ -")
+    rules = parse_bridge_topics(form)
+    others = [(b["id"], b["topics"]) for b in existing.values()
+              if b["id"] != bid and (b["host"], b["port"]) == (host, port)]
+    check_loops(others + [("new", rules)])
+    ca, cert, key = check_pem(form)
+    if old and not form.get("b_clear_cert"):
+        ca = ca or old["ca_pem"]
+        if not cert:
+            cert, key = old["cert_pem"], old["key_pem"]
+    if (ca or cert) and not tls:
+        raise BrokerError("Certificates need TLS: tick 'Use TLS'.")
+    _count_change(broker["id"])
+    values = (label, host, port, int(tls), user or None, password or None, client_id or None, ca, cert, key,
+              json.dumps(rules))
+    if old:
+        store.execute("UPDATE broker_bridges SET label=%s, host=%s, port=%s, tls=%s, remote_user=%s, "
+                      "remote_password=%s, client_id=%s, ca_pem=%s, cert_pem=%s, key_pem=%s, topics=%s, "
+                      "state=NULL, detail=NULL WHERE id=%s AND broker_id=%s", values + (bid, broker["id"]))
+    else:
+        with store.connect() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO broker_bridges (label, host, port, tls, remote_user, remote_password, "
+                        "client_id, ca_pem, cert_pem, key_pem, topics, broker_id) VALUES "
+                        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", values + (broker["id"],))
+            bid = cur.lastrowid
+    bump(broker["id"])
+    log.info("private broker %s bridge %s saved (%s:%s)", broker["id"], bid, host, port)
+    return bid
+
+
+def remove_bridge(broker_id, bridge_id):
+    _count_change(broker_id)
+    if not store.execute("DELETE FROM broker_bridges WHERE id=%s AND broker_id=%s", (bridge_id, broker_id)):
+        raise BrokerError("This bridge doesn't exist.")
+    bump(broker_id)
+    log.info("private broker %s bridge %s removed", broker_id, bridge_id)
+
+
+def bridge_status(b, broker):
+    """-> (text, css class) for a bridge row."""
+    if broker["state"] != "active":
+        return "Off while your broker is stopped", "warn"
+    if b["state"] == "connected":
+        return "Connected", "ok"
+    if b["state"] == "disconnected":
+        return "Not connected: " + (b["detail"] or "the other broker can't be reached (wrong host or port, or it "
+                                    "refused the connection). Retrying."), "bad"
+    if broker["applied_version"] != broker["version"]:
+        return "Starting: your broker restarts within a minute", "warn"
+    return "Waiting for the first status (within a minute)", "warn"
 
 
 def set_state(broker_id, state):

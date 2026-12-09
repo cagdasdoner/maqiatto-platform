@@ -167,6 +167,35 @@ sudo maqctl broker-restore 1                  # list broker 1's backups
 sudo maqctl broker-restore 1 20261211-0241    # stop, swap data/, start; old data in data.before-restore
 ```
 
+### Bridges of private brokers
+Patrons can connect their broker to up to 3 other MQTT brokers (their own servers, AWS IoT, HiveMQ Cloud...)
+and copy up to 10 topic filters each, **out** (published here, sent there) or **in** (there to here), with a
+prefix on either side. Table `broker_bridges`; each becomes a `connection b<id>` section in the broker's
+mosquitto.conf, so saving a bridge restarts the broker.
+- MQTT 3.1.1, clean session, `try_private false`, retry 10-120 s. TLS checks the other broker's
+  certificate against the system CAs, or a CA the patron pastes; client certificate + key (unencrypted
+  PEM) for AWS IoT and the like, written to `brokers/<n>/config/bridges/b<id>/` (uid 1883, 0600).
+- No "both" direction, and on one host:port no `in` filter may overlap an `out` filter after prefixes:
+  with `try_private false` the other broker can't tell a bridge from a client, so either would loop.
+- The web form refuses private, loopback and link-local targets (every address the name resolves to must
+  be public IPv4), ports such as 22/25/53/3306, `$` topics, wildcards in prefixes, and any space, quote or
+  control character (nothing typed can add a line to mosquitto.conf; `scripts/brokers.py` checks again).
+  30 bridge changes per broker per day.
+- **Egress filter:** DNS can change after the check, so iptables decides, not the form. Chain
+  `MAQIATTO-BROKERS` (filter `OUTPUT`, uid 1883 = the brokers' mosquitto user, NEW connections only)
+  rejects 0/8, 10/8, 100.64/10, 127/8 (except DNS to 127.0.0.53), 169.254/16 (AWS metadata), 172.16/12
+  (the VPC and Docker networks), 192.0.0/24, 192.168/16, 198.18/15 and 224/3, and all IPv6. Replies to
+  clients aren't NEW, and the tenant brokers run in Docker's own network, so neither is affected. iptables
+  rules are not persistent: `maqiatto-egress.service` (installed by `maqctl cron-install`) sets the chain at
+  boot before Docker, and every `brokers-apply` checks it; if it can't be set, bridges are left out of
+  every config.
+- **Status:** each broker has a hidden login `maqiatto!status` (password in `brokers/<n>/status.json`,
+  root only; `!` can't be in a patron's login). Each minute `brokers-apply` reads the retained
+  `$SYS/maqiatto/bridge/b<id>/state` (1 connected / 0 not; clients can't publish to `$SYS`) and takes the
+  reason from the broker's log (wrong login, certificate, TLS, refused...), then stores it in
+  `broker_bridges.state/detail` for the patron's page.
+- The remote password is stored as typed (the bridge has to send it); the page never shows it back.
+
 ## Adding a tenant (a full broker + website of its own)
 1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,
    and either a free `BIND_IP` (new private IP, see "Extra IP" below) or a unique set of ports).
