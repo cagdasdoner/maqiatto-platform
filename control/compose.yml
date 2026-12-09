@@ -11,10 +11,14 @@ services:
       PUBLIC_BASE: https://br5.maqiatto.com
       SYNC_HOURS: "6"
       # Patreon tier id -> tenant whose broker that tier uses.
-      # Benefits ($3.30) -> public broker, Privileges ($9.90) and Independence ($12.90) -> br5.
+      # Benefits ($3.30) -> public broker; Privileges ($9.90) and Identity (5176328, formerly
+      # Independence) get private brokers (PRIVATE_PLANS); br5 accounts made before that stay on br5.
       TIER_TENANT: "4722388:free,4722389:dedicated,5176328:dedicated"
       # Tiers whose new patrons get a private broker: tier:max connections per port:memory MB
       PRIVATE_PLANS: "4722389:250:48,5176328:1000:96"
+      # Tiers whose brokers can have their own name (<name>.maqiatto.com): Supporters with Identity
+      IDENTITY_TIERS: "5176328"
+      PRIVATE_PUBLIC_IP: "52.1.233.201"
     networks:
       maqiatto:
         aliases: [control]

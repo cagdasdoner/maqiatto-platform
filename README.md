@@ -105,7 +105,8 @@ their own broker instead of an account on the shared br5 broker:
   are never reused. **The EC2 security group must allow TCP 20000-29999.**
 - Patrons create the broker and manage its logins on their page (passwords are stored only as mosquitto
   `$7$` hashes). Every login may use every topic of its own broker. Limits: Privileges 250 connections per
-  port and 48 MB, Independence 1000 and 96 MB; messages up to 1 MB. A tier change adjusts the limits.
+  port and 48 MB, Identity (formerly Independence) 1000 and 96 MB; messages up to 1 MB. A tier change
+  adjusts the limits.
 - The control service only records what should exist (tables `brokers`, `broker_users`); it has no Docker
   access. The host applies it every minute: cron runs `maqctl brokers-apply` (`scripts/brokers.py`), which
   writes `/opt/maqiatto/brokers/<n>/config/` (mosquitto.conf, passwd, a copy of br5's certificate) and
@@ -116,6 +117,24 @@ their own broker instead of an account on the shared br5 broker:
   An idle broker uses about 3 MB.
 - `sudo maqctl brokers` lists them. Stopping or deleting is done on the admin page (delete needs a
   stopped broker and removes its stored messages).
+
+### Own names (`<name>.maqiatto.com`, tiers in `IDENTITY_TIERS`)
+Patrons of the Identity tier can give their broker a name, when creating it or later on their page.
+- DNS: one wildcard record `*.maqiatto.com A 52.1.233.201` (GoDaddy) covers every name; records that
+  exist (`www`, `br5`, ...) take precedence over it. Nothing is created per name. A name whose DNS points
+  anywhere but br5's IP is refused, as are reserved words (`RESERVED` in `control/brokers.py`), `xn--`
+  and `br<n>`/`ns<n>`/`mx<n>`. Names: 3-30 characters, `a-z 0-9` and single hyphens.
+- `brokers-apply` writes one Caddy site per named broker to `/opt/maqiatto/brokers/caddy/brokers.caddy`
+  (imported by `core/Caddyfile`) and reloads Caddy; a reload that fails restores the old file. Caddy gets the
+  name's certificate by HTTP-01 (Let's Encrypt, a few seconds) and proxies `wss://<name>/mqtt` on port 443
+  to the broker's WebSocket port. Plain HTTPS on the name shows a one-line help text.
+- Mosquitto has no SNI, so once the name's certificate exists in `core/caddy-data`, the next apply puts it
+  on the broker's own TLS ports (MQTT over TLS, Secure WebSocket) and records `name_applied`; until then the
+  page keeps showing `br5.maqiatto.com`. Caddy renews the certificate, and the broker restarts with it.
+- A name can change once every 7 days. A name that is given up (rename, delete, or a move to a tier
+  without names) is held for 30 days (`name_holds`): nobody else can take it, the same broker can take it
+  back. Patrons who end their membership keep it, like the broker itself.
+- Let's Encrypt allows 50 new certificates per week for maqiatto.com; renewals are exempt.
 
 ## Adding a tenant (a full broker + website of its own)
 1. `cp -r tenants/dedicated tenants/<name>`; edit `tenant.env` (unique `TENANT`, schema/db names, host,

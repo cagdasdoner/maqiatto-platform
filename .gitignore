@@ -20,3 +20,5 @@ nohup.out
 app/uploads/
 __pycache__/
 *.pyc
+# private brokers' files (generated on the host)
+/brokers/

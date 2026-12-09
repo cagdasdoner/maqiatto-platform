@@ -75,6 +75,17 @@ def broker_ports(broker_id):
     return {name: PORT_BASE + broker_id * PORT_STEP + offset for name, offset in PORT_KINDS}
 
 
+# Supporters with Identity: their broker can have its own name <name>.NAME_DOMAIN. DNS has a wildcard
+# record pointing at br5's public IP; Caddy gets each name's certificate and passes Secure WebSocket
+# on port 443 to the broker.
+NAME_DOMAIN = os.environ.get("NAME_DOMAIN", "maqiatto.com")
+PRIVATE_PUBLIC_IP = os.environ.get("PRIVATE_PUBLIC_IP", "52.1.233.201")
+
+
+def identity_tiers():
+    return {t.strip() for t in os.environ.get("IDENTITY_TIERS", "").split(",") if t.strip()}
+
+
 def private_plans():
     """PRIVATE_PLANS=4722389:250:48,... -> {tier: (max connections per port, memory MB)}. The tiers
     listed here get a private broker instead of an account on the shared br5 broker."""

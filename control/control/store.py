@@ -77,6 +77,16 @@ SCHEMA = [
         pw_hash VARCHAR(255) NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (broker_id, username))""",
+    # Own names (Identity). name_applied = the name whose certificate the broker uses now.
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name VARCHAR(63) NULL UNIQUE",
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name_set_at DATETIME NULL",
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS name_applied VARCHAR(63) NULL",
+    # A name given up stays reserved for its broker for 30 days, so devices still using it can't
+    # reach someone else's broker on port 443.
+    """CREATE TABLE IF NOT EXISTS name_holds (
+        name VARCHAR(63) PRIMARY KEY,
+        broker_id INT NOT NULL,
+        until DATETIME NOT NULL)""",
 ]
 
 

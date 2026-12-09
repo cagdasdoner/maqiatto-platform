@@ -8,9 +8,15 @@ private IP on ports PORT_BASE + n*PORT_STEP + 0..3 (MQTT, MQTT over TLS, WebSock
 WebSocket) with br5's Let's Encrypt certificate. Its files are in <root>/brokers/<n>/:
 config/ (mosquitto.conf, passwd, certs/; read-only in the container) and data/ (persistence).
 
+Brokers with their own name (Supporters with Identity) also get a Caddy site <name>.maqiatto.com
+(written to <root>/brokers/caddy/brokers.caddy, imported by core/Caddyfile): Caddy obtains the name's
+certificate and passes Secure WebSocket on port 443 to the broker. Once the certificate is in Caddy's
+storage the broker's TLS ports use it instead of br5's.
+
 The control service never touches Docker; this script is the only part that does. It prints a
 line only when it changes something.
 """
+import glob
 import datetime
 import hashlib
 import json
@@ -31,6 +37,9 @@ UID = GID = 1883                   # the mosquitto user inside the image
 BASE = os.path.join(ROOT, "brokers")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,64}$")
 HASH_RE = re.compile(r"^\$7\$101\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$")
+NAME_DOMAIN = "maqiatto.com"       # same as NAME_DOMAIN in control/control/config.py
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+CADDY_FILE = os.path.join(BASE, "caddy", "brokers.caddy")
 
 
 def log(msg):
@@ -154,6 +163,53 @@ def check_running(name):
     return "error", ((tail.stdout + tail.stderr).strip() or "container is not running")[:300]
 
 
+def name_cert(name):
+    """The certificate Caddy obtained for <name>.maqiatto.com, as {file: bytes}, or None yet."""
+    fqdn = f"{name}.{NAME_DOMAIN}"
+    found = glob.glob(f"{ROOT}/core/caddy-data/caddy/certificates/*/{fqdn}/{fqdn}.crt")
+    if not found or not os.path.exists(found[0][:-4] + ".key"):
+        return None
+    with open(found[0], "rb") as crt, open(found[0][:-4] + ".key", "rb") as key:
+        return {"fullchain.pem": crt.read(), "privkey.pem": key.read()}
+
+
+def caddy(*args):
+    return subprocess.run(["docker", "compose", "-f", f"{ROOT}/core/compose.yml", "--env-file", f"{ROOT}/core/.env",
+                           "exec", "-T", "caddy", "caddy", *args], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=60)
+
+
+def apply_caddy(rows, ip):
+    """Write the Caddy sites of named brokers; reload Caddy if they changed. -> error text or None."""
+    sites = ["# Written by maqctl brokers-apply: own names of private brokers. Changes here are overwritten.\n"]
+    for b in rows:
+        name = b.get("name")
+        if name and NAME_RE.match(name) and b["state"] in ("active", "stopped"):
+            fqdn, ws = f"{name}.{NAME_DOMAIN}", ports(b["id"])[2]
+            sites.append(f"{fqdn} {{\n\t@ws header_regexp Connection (?i)upgrade\n\thandle @ws {{\n"
+                         f"\t\treverse_proxy {ip}:{ws}\n\t}}\n\thandle {{\n\t\trespond \"MaQiaTTo broker {fqdn}. "
+                         f"Connect with MQTT over WebSocket: wss://{fqdn}/mqtt\" 200\n\t}}\n}}\n")
+    data = "\n".join(sites).encode()
+    os.makedirs(os.path.dirname(CADDY_FILE), exist_ok=True)
+    try:
+        with open(CADDY_FILE, "rb") as f:
+            old = f.read()
+    except FileNotFoundError:
+        old = None
+    if old == data:
+        return None
+    write_if_changed(CADDY_FILE, data, 0, 0, 0o644)
+    r = caddy("reload", "--config", "/etc/caddy/Caddyfile")
+    if r.returncode:
+        if old is not None:
+            write_if_changed(CADDY_FILE, old, 0, 0, 0o644)
+        err = (r.stderr.strip().splitlines() or ["caddy reload failed"])[-1][:300]
+        log(f"caddy: reload failed, kept the previous sites: {err}")
+        return err
+    log(f"caddy: reloaded with {len(sites) - 1} broker name(s)")
+    return None
+
+
 def apply_active(b, ip, certs):
     d = os.path.join(BASE, str(b["id"]))
     name = f"mqc-{b['id']}"
@@ -203,6 +259,7 @@ def apply_deleted(b):
 def load():
     out = sql("SELECT JSON_OBJECT('id', b.id, 'state', b.state, 'max_conn', b.max_conn, 'mem_mb', b.mem_mb, "
               "'version', b.version, 'applied_version', b.applied_version, 'applied_state', b.applied_state, "
+              "'name', b.name, 'name_applied', b.name_applied, "
               "'apply_error', b.apply_error, 'users', (SELECT JSON_ARRAYAGG(JSON_ARRAY(u.username, u.pw_hash)) "
               "FROM broker_users u WHERE u.broker_id = b.id)) FROM brokers b ORDER BY b.id")
     rows = []
@@ -223,21 +280,28 @@ def apply():
         with open(f"{ROOT}/tenants/{CERT_TENANT}/certs/{fname}", "rb") as f:
             certs[fname] = f.read()
     os.makedirs(BASE, exist_ok=True)
+    caddy_err = apply_caddy(rows, ip)
     updates = []
     for b in rows:
+        own = name_cert(b["name"]) if b.get("name") and NAME_RE.match(b["name"]) else None
+        name_applied = b["name"] if own else None
         try:
-            state, err = {"active": lambda: apply_active(b, ip, certs), "stopped": lambda: apply_stopped(b),
+            state, err = {"active": lambda: apply_active(b, ip, own or certs), "stopped": lambda: apply_stopped(b),
                           "deleted": lambda: apply_deleted(b)}[b["state"]]()
         except Exception as exc:  # one broker's problem must not block the others
             state, err = "error", str(exc)[:300]
+        if caddy_err and b.get("name") and not err:
+            err = f"name site: {caddy_err}"
         if err and err != b["apply_error"]:
             log(f"mqc-{b['id']}: ERROR {err}")
         if state == "deleted":
             updates.append(f"DELETE FROM broker_users WHERE broker_id={int(b['id'])}; DELETE FROM brokers "
                            f"WHERE id={int(b['id'])} AND state='deleted' AND version={int(b['version'])};")
-        elif (state, b["version"], err) != (b["applied_state"], b["applied_version"], b["apply_error"]):
+        elif ((state, b["version"], err, name_applied) !=
+              (b["applied_state"], b["applied_version"], b["apply_error"], b.get("name_applied"))):
             updates.append(f"UPDATE brokers SET applied_state={sq(state)}, applied_version={int(b['version'])}, "
-                           f"applied_at=UTC_TIMESTAMP(), apply_error={sq(err)} WHERE id={int(b['id'])};")
+                           f"applied_at=UTC_TIMESTAMP(), apply_error={sq(err)}, name_applied={sq(name_applied)} "
+                           f"WHERE id={int(b['id'])};")
     # Containers whose broker no longer exists in the database (its data directory is kept).
     known = {str(b["id"]) for b in rows}
     listed = docker("ps", "-a", "--filter", "label=maqiatto.broker", "--format", '{{.Label "maqiatto.broker"}}')
@@ -251,13 +315,15 @@ def apply():
 
 def status():
     rows = load()
-    print(f"{'#':>4}  {'ports':<11}  {'wanted':<8} {'applied':<16} {'container':<10} logins")
+    print(f"{'#':>4}  {'ports':<11}  {'wanted':<8} {'applied':<16} {'container':<10} logins name")
     for b in rows:
         c = inspect(f"mqc-{b['id']}")
         cstate = "-" if c is None else ("running" if c["State"]["Running"] else c["State"]["Status"])
         p = ports(b["id"])
         applied = f"{b['applied_state']} v{b['applied_version']}/{b['version']}"
-        print(f"{b['id']:>4}  {p[0]}-{p[3]}  {b['state']:<8} {applied:<16} {cstate:<10} {len(b['users'])}")
+        name = f"{b['name']}.{NAME_DOMAIN}" + ("" if b.get("name_applied") == b["name"] else " (cert pending)") \
+            if b.get("name") else ""
+        print(f"{b['id']:>4}  {p[0]}-{p[3]}  {b['state']:<8} {applied:<16} {cstate:<10} {len(b['users']):<6} {name}")
         if b["apply_error"]:
             print(f"      error: {b['apply_error']}")
     if not rows:

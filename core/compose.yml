@@ -16,6 +16,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../tenants:/etc/caddy/tenants:ro
+      - ../brokers/caddy:/etc/caddy/brokers:ro
       - ./caddy-data:/data
       - caddy-config:/config
     networks: [maqiatto]

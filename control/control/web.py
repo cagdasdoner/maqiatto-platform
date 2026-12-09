@@ -128,7 +128,14 @@ def link_form(message, value):
             f"with <a href='{e(site)}/forgot'>Forgot password</a>.</p>")
 
 
-def create_broker_form(message, form):
+def name_input(value, label, required=False):
+    return (f"<label for=b_name>{label}</label><div class=inline style='display:flex;gap:6px;align-items:center'>"
+            f"<input id=b_name name=name type=text maxlength=30 {'required ' if required else ''}"
+            f"pattern='[a-z0-9]+(-[a-z0-9]+)*' placeholder='for example: myhome' value='{e(value or '')}' "
+            f"style='flex:1'><span>.{e(config.NAME_DOMAIN)}</span></div>")
+
+
+def create_broker_form(message, form, identity=False):
     host = config.PRIVATE_HOST
     return (f"<p>Your membership includes your own MQTT broker on <code>{e(host)}</code>, with its own ports. "
             f"Only your logins can connect to it. Choose the first login your devices will use; you can add "
@@ -141,17 +148,26 @@ def create_broker_form(message, form):
             f"maxlength=128 autocomplete=new-password>"
             f"<label for=b_pw2>Repeat password</label><input id=b_pw2 name=password2 type=password required "
             f"minlength=8 maxlength=128 autocomplete=new-password>"
+            + (name_input((form or {}).get("name"), "Your broker's own address (optional, you can set it later)")
+               if identity else "") +
             f"<button type=submit>Create my broker</button></form>")
 
 
-def broker_block(b, names, error, ok, manage):
+def broker_block(b, names, error, ok, manage, identity=False):
     text, cls = brokers.status(b)
-    host = config.PRIVATE_HOST
+    named = bool(b["name"]) and b["name_applied"] == b["name"]
+    host = brokers.fqdn(b["name"]) if named else config.PRIVATE_HOST
     ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(host)}:{v}</code></dd>"
                     for k, v in config.broker_ports(b["id"]).items())
+    if named:
+        ports += (f"<dt>Secure WebSocket on port 443</dt><dd><code>wss://{e(host)}/mqtt</code> "
+                  f"<span class=muted>(gets through firewalls that block other ports)</span></dd>")
     out = [f"<p>Your own MQTT broker. Only the logins below can connect, and each of them can use every topic, "
            f"including the wildcards + and #.</p>",
-           f"<dl><dt>Status</dt><dd class={cls}>{e(text)}</dd><dt>Host</dt><dd><code>{e(host)}</code></dd>{ports}"
+           f"<dl><dt>Status</dt><dd class={cls}>{e(text)}</dd><dt>Host</dt><dd><code>{e(host)}</code></dd>"
+           + (f"<dt>Own address</dt><dd class=warn>{e(brokers.fqdn(b['name']))} is being set up, usually within a "
+              f"few minutes. Until then, use {e(config.PRIVATE_HOST)}.</dd>" if b["name"] and not named else "")
+           + f"{ports}"
            f"<dt>Limits</dt><dd>{e(b['max_conn'])} connections per port, messages up to "
            f"{brokers.MAX_PACKET_MB} MB</dd></dl>",
            f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
@@ -160,6 +176,16 @@ def broker_block(b, names, error, ok, manage):
         out.append(f"<div class='note bad'>{e(error)}</div>")
     if ok:
         out.append(f"<div class='note ok'>{e(ok)}</div>")
+    if manage and identity:
+        out.append("<form method=post><input type=hidden name=action value=broker-name>"
+                   + name_input(b["name"], "Change your broker's own address" if b["name"] else
+                                "Choose your broker's own address", required=True)
+                   + "<button type=submit>" + ("Change address" if b["name"] else "Set address") + "</button></form>"
+                   + ("<p class=muted>After a change, the TLS ports use the new name's certificate, so update the "
+                      "host name in your devices. The old name stops working on port 443.</p>" if b["name"] else ""))
+    elif manage and not b["name"]:
+        out.append("<p class=muted>Want your own address like <code>yourname." + e(config.NAME_DOMAIN) + "</code>, "
+                   "with Secure WebSocket on port 443? It comes with the higher tier on Patreon.</p>")
     out.append("<h2 style='margin-top:22px'>Logins</h2><div class=scroll><table>"
                "<tr><th>Login</th><th>New password</th><th></th></tr>")
     for n in names:
@@ -185,10 +211,14 @@ def broker_block(b, names, error, ok, manage):
 
 
 # Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
-JOIN_PAGE = page_html("MaQiaTTo paid broker", (
+def join_page():
+    # Tier names come from Patreon (synced), so renaming a tier there updates this page.
+    titles = [t["title"] for i, t in sorted(service.tiers().items(), key=lambda x: x[1]["amount_cents"])
+              if i in config.private_plans()] or ["Supporters with Privileges"]
+    return page_html("MaQiaTTo paid broker", (
     "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
-    "<section class=card><p>The paid broker is for members of the <b>Supporters with Privileges</b> and "
-    "<b>Supporters with Independence</b> tiers.</p><ol>"
+    "<section class=card><p>Members of the " + " and ".join(f"<b>{e(t)}</b>" for t in titles) +
+    " tiers get their own MQTT broker.</p><ol>"
     "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
     "<li>You'll then receive a private link where you set up your own broker.</li></ol>"
     "<p>Already a member? Use the private link you received, or message us on Patreon if you can't find it.</p>"
@@ -263,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/patreon/admin":
                 return self.admin_ok() and self.send(200, self.admin_page(), scripts=True)
             if path == "/patreon/join":
-                return self.send(200, JOIN_PAGE)
+                return self.send(200, join_page())
             m = re.fullmatch(r"/p/([A-Za-z0-9_-]{43})", path)
             if m:
                 return self.customer(m.group(1))
@@ -409,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
                         "payment method on Patreon to keep your access.</div>")
         if broker:
             manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
-            body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage))
+            body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
+                                     brokers.has_identity(p["tier_id"])))
         elif found["site"] and found["broker_user"]:
             body.append(account_block(tenant, found["broker_user"], email,
                                       perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
@@ -418,7 +449,8 @@ class Handler(BaseHTTPRequestHandler):
                         f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
                         f"</a> to set up your broker login.</p>")
         elif active and plan:
-            body.append(create_broker_form(broker_error, form if action == "broker-create" else None))
+            body.append(create_broker_form(broker_error, form if action == "broker-create" else None,
+                                           brokers.has_identity(p["tier_id"])))
         elif active:
             t = config.TENANTS[tenant]
             body.append(
@@ -464,10 +496,16 @@ class Handler(BaseHTTPRequestHandler):
                     return "A broker can't be created from this page.", ""
                 if pw != pw2:
                     return "The passwords do not match.", ""
-                brokers.create(p["member_id"], p["tier_id"], user, pw)
+                brokers.create(p["member_id"], p["tier_id"], user, pw, form.get("name"))
                 return "", "Your broker is being set up. It will be ready within a minute."
             if not broker or p["patron_status"] not in service.PERK_STATUSES or p["deleted"]:
                 return "Your broker can't be changed right now.", ""
+            if action == "broker-name":
+                new_name = (form.get("name") or "").strip().lower()
+                if new_name == broker["name"]:
+                    return "", f"{brokers.fqdn(new_name)} is already your address."
+                brokers.set_name(broker, p["tier_id"], new_name)
+                return "", f"Your address {brokers.fqdn(new_name)} is being set up. It usually takes a few minutes."
             if action == "broker-add":
                 brokers.add_login(broker["id"], user, pw)
                 return "", f"Login {user} added. It works within a minute."
@@ -595,7 +633,7 @@ def _admin_brokers(known):
            "(maqctl brokers-apply). Nothing is stopped automatically: stop brokers of ended memberships here.</p>"]
     if not rows:
         return "".join(out) + "<p>None yet.</p></section>"
-    out.append("<div class=scroll><table><tr><th>#</th><th>Patron</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
+    out.append("<div class=scroll><table><tr><th>#</th><th>Patron</th><th>Name</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
                "<th>On the host</th><th>Logins</th><th></th></tr>")
     for b in rows:
         ports = config.broker_ports(b["id"])
@@ -611,7 +649,9 @@ def _admin_brokers(known):
             f"<button class=small>{label}</button></form> " for op, label in ops)
         out.append(f"<tr><td>{b['id']}</td><td>{e(b['full_name'])}<br><span class=muted>{e(tier)} &middot; "
                    f"{e(STATUS_TEXT.get(b['patron_status'], b['patron_status']))}</span></td>"
-                   f"<td>{min(ports.values())}-{max(ports.values())}</td><td>{e(b['max_conn'])} conn, "
+                   f"<td>{e(brokers.fqdn(b['name'])) if b['name'] else '-'}"
+                   + (f"<br><span class=warn>certificate pending</span>" if b["name"] and b["name_applied"] != b["name"] else "")
+                   + f"</td><td>{min(ports.values())}-{max(ports.values())}</td><td>{e(b['max_conn'])} conn, "
                    f"{e(b['mem_mb'])} MB</td><td>{e(b['state'])}</td><td>{host}</td>"
                    f"<td>{n_logins.get(b['id'], 0)}</td><td>{buttons}</td></tr>")
     return "".join(out) + "</table></div></section>"

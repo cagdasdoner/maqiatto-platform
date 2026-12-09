@@ -7,3 +7,5 @@
 
 # Each tenant contributes its own site block(s): tenants/<name>/site.caddy
 import /etc/caddy/tenants/*/site.caddy
+# Own names of patrons' private brokers (<name>.maqiatto.com), written by maqctl brokers-apply
+import /etc/caddy/brokers/brokers.caddy
