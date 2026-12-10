@@ -44,7 +44,10 @@ sudo maqctl certsync                # also runs every 6 h; restarts a broker onl
 Deploying code changes: copy the changed files to `/opt/maqiatto/...`, `sudo maqctl build`, `sudo maqctl up <t>`.
 
 ## Patreon control service (`control/`)
-Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
+Compose project `maqiatto-control`, reached through Caddy on maqiatto.com, the main site (`PUBLIC_BASE`;
+`www` sends these paths to it). br5.maqiatto.com answers `/p/*` and `/patreon/*` with a 308 to the same
+path on maqiatto.com, except the webhook and the sign-in paths, which it still passes to the service
+(both are registered at Patreon on br5):
 - `/patreon/webhook` – Patreon webhook (all `members:*` triggers, HMAC-MD5 signed). Each event re-reads the
   member from the API. A full sync also runs at start-up and every 6 h.
 - `/p/<token>` – each active paying patron's private page: tier, status, a change booked for the next billing
@@ -52,14 +55,15 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
   create and manage a private broker there; patrons who already had a br5 account keep seeing it. Benefits
   patrons create a maqiatto.com account there (`TIER_TENANT` maps tiers to tenants). Nothing is disabled
   automatically yet.
-- `/patreon/join` – where br5's `/signup` and `/register` redirect (Caddy). Signup on br5 is closed;
+- `/patreon/join` – where br5's `/signup` and `/register` redirect (Caddy, to maqiatto.com). Signup on br5 is closed;
   paid accounts are created only from patrons' private pages. maqiatto.com signup stays open.
 - `/patreon/login` → Patreon → `/patreon/oauth/callback` – **Sign in with Patreon** (below).
 - `/patreon/unsubscribe` – one-click unsubscribe from the invitation mails (below).
 - `/patreon/terms` – the Terms of Use, with the Acceptable Use rules and the privacy notice
   (`control/control/terms.py`; change `UPDATED` with the text). `maqiatto.com/terms`, `br5.maqiatto.com/terms`
   and `api.maqiatto.com/terms` redirect there (Caddy). Every control page links it in its footer, and so do
-  the mails, the broker and token forms, the bridge tick and the API reference.
+  the mails, the broker and token forms, the bridge tick, the API reference, the websites' footer and the
+  maqiatto.com signup form (`app/views`).
 - `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon),
   private brokers (stop / start / delete, API off / on), mail, and the latest webhook events. HTTP Basic:
   `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
@@ -79,9 +83,12 @@ copies in your local `.env` are stale. Note: `will_pay_amount_cents` is in the p
 don't compare it with tier prices.
 
 ### Sign in with Patreon
-Patrons and followers open `https://br5.maqiatto.com/patreon/login` instead of keeping their page link.
-- OAuth 2 with the same Patreon client (scope `identity` only). The redirect URI
-  `https://br5.maqiatto.com/patreon/oauth/callback` is registered in the client's settings. A random
+Patrons and followers open `https://maqiatto.com/patreon/login` instead of keeping their page link.
+- OAuth 2 with the same Patreon client (scope `identity` only). `OAUTH_REDIRECT` (control/compose.yml) is
+  the redirect URI registered in the client's settings, now `https://br5.maqiatto.com/patreon/oauth/callback`.
+  Sign-in starts on that URI's host (`/patreon/login` elsewhere redirects there) and ends on the patron's
+  page on maqiatto.com. After `https://maqiatto.com/patreon/oauth/callback` is added at Patreon, drop
+  `OAUTH_REDIRECT` and everything stays on maqiatto.com. A random
   `state` in a short-lived cookie (`mq_oauth`, path `/patreon/oauth`, HttpOnly, Secure, SameSite=Lax)
   must match, or the callback answers 400.
 - The callback reads the user's id and memberships of our campaign, refreshes those members from the
@@ -104,7 +111,8 @@ How it works:
 - The mode is set on the admin page: **off** (default: nothing is sent), **test** (every mail goes to the
   admin's test address, subject `[TEST]`), **on**. The admin page also sends one sample of each mail.
 - The members who existed when mail was set up (2026-12-10: 152) are recorded as `baseline` and get
-  nothing automatically. The admin page can send one kind to them as a campaign, once.
+  nothing automatically. The admin page can send one kind to them as a campaign, once, except the free
+  invitation: existing free followers are never invited (operator's decision, 2026-12-10; `NO_CAMPAIGN`).
 - New members get theirs when the webhook or the sync sees them qualify. A mail waiting in the queue is
   dropped if the member no longer qualifies (an upgrade, a cancellation). Nobody gets a thank-you or an
   invitation after a welcome.

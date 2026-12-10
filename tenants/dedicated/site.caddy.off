@@ -3,15 +3,20 @@ br5.maqiatto.com {
 	encode gzip
 	# Signup is closed here: accounts come from patrons' private pages (control service).
 	@signup path /signup /signup/ /register /register/
-	redir @signup /patreon/join 302
-	redir /terms /patreon/terms 302
-	# Control service (control/): patrons' private pages, Patreon webhook, admin overview.
-	@control path /p/* /patreon/*
-	handle @control {
+	redir @signup https://maqiatto.com/patreon/join 302
+	redir /terms https://maqiatto.com/patreon/terms 302
+	# Control service (control/): its pages moved to maqiatto.com, the main site. The Patreon webhook and
+	# Sign in with Patreon stay reachable here: both addresses are registered at Patreon on br5.
+	@control_here path /patreon/webhook /patreon/login /patreon/oauth/* /patreon/health
+	handle @control_here {
 		request_body {
 			max_size 1MB
 		}
 		reverse_proxy control:8090
+	}
+	@control_moved path /p/* /patreon/*
+	handle @control_moved {
+		redir https://maqiatto.com{uri} 308
 	}
 	handle {
 		reverse_proxy dedicated-web:8080
@@ -22,7 +27,7 @@ br5.maqiatto.com {
 # plain HTTP is refused instead of redirected, so a token sent over it fails instead of working.
 api.maqiatto.com {
 	header Strict-Transport-Security "max-age=31536000"
-	redir /terms https://br5.maqiatto.com/patreon/terms 302
+	redir /terms https://maqiatto.com/patreon/terms 302
 	@api path / /v1/*
 	handle @api {
 		request_body {

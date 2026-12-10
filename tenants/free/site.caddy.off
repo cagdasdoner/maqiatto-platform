@@ -2,8 +2,24 @@
 maqiatto.com, www.maqiatto.com {
 	encode gzip
 	# The Terms of Use live in the control service (control/control/terms.py).
-	redir /terms https://br5.maqiatto.com/patreon/terms 302
-	reverse_proxy free-web:8080
+	redir /terms /patreon/terms 302
+	# Control service (control/): patrons' pages, Sign in with Patreon, terms, admin. maqiatto.com is
+	# its main address (PUBLIC_BASE); www sends these paths to it so the admin's origin check matches.
+	@control_www {
+		host www.maqiatto.com
+		path /p/* /patreon/*
+	}
+	redir @control_www https://maqiatto.com{uri} 308
+	@control path /p/* /patreon/*
+	handle @control {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy control:8090
+	}
+	handle {
+		reverse_proxy free-web:8080
+	}
 }
 
 # Plain HTTP stays available for the websocket test client (it connects to ws://...:8883,

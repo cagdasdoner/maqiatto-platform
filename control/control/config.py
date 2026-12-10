@@ -10,7 +10,9 @@ def env(name, default=None):
     return value
 
 
-PUBLIC_BASE = os.environ.get("PUBLIC_BASE", "https://br5.maqiatto.com").rstrip("/")
+# The main site: patron pages, sign-in, terms and the links in mails use it. br5.maqiatto.com redirects
+# its old /p/* and /patreon/* links here (Caddy) and still takes the Patreon webhook.
+PUBLIC_BASE = os.environ.get("PUBLIC_BASE", "https://maqiatto.com").rstrip("/")
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8090"))
 SYNC_HOURS = float(os.environ.get("SYNC_HOURS", "6"))
 USER_AGENT = "MaQiaTTo-control/1.0"
@@ -116,8 +118,11 @@ API_SAFETY_PER_MIN = 1200
 # Kill switch for everyone: API_ENABLED=false answers every API request with 503 (the pages keep working).
 API_ENABLED = os.environ.get("API_ENABLED", "true").strip().lower() not in ("false", "0", "no", "off")
 
-# Sign in with Patreon: this exact URI is registered in the Patreon client's settings.
-OAUTH_REDIRECT = PUBLIC_BASE + "/patreon/oauth/callback"
+# Sign in with Patreon: this exact URI must be registered in the Patreon client's settings. Sign-in
+# starts on its host (the state cookie has to come back to the same host); the patron then lands on
+# PUBLIC_BASE.
+OAUTH_REDIRECT = os.environ.get("OAUTH_REDIRECT", "") or PUBLIC_BASE + "/patreon/oauth/callback"
+OAUTH_HOST = OAUTH_REDIRECT.split("/")[2].lower()
 PATREON_PAGE = "https://www.patreon.com/maqiatto"
 
 # Mail through Amazon SES (SMTP, STARTTLS). Nothing is sent while SES_SMTP_HOST is empty.

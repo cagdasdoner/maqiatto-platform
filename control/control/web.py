@@ -1,4 +1,5 @@
-"""HTTP endpoints, served behind Caddy on br5.maqiatto.com:
+"""HTTP endpoints, served behind Caddy on maqiatto.com (PUBLIC_BASE; br5.maqiatto.com redirects its old
+links there and still takes the webhook and sign-in while the Patreon client's redirect URI is on br5):
   /patreon/webhook   Patreon webhook (HMAC-MD5 signed)
   /patreon/admin     admin overview (HTTP Basic auth)
   /patreon/login     Sign in with Patreon (-> /patreon/oauth/callback -> the patron's page)
@@ -53,7 +54,7 @@ CSS = """
 font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:760px;margin:0 auto;padding:24px 16px 48px}main.wide{max-width:1200px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}
-.muted{color:var(--muted)}footer{margin:24px 0 8px;font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+a{color:var(--accent)}.muted{color:var(--muted)}footer{margin:24px 0 8px;font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
 padding:18px;margin:16px 0}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 dt{color:var(--muted)}dd{margin:0;word-break:break-word}.ok{color:var(--ok)}.warn{color:var(--warn)}
 .bad{color:var(--bad)}label{display:block;margin:10px 0 4px;font-weight:600}
@@ -75,7 +76,7 @@ a.button{display:inline-block;margin-top:10px;padding:9px 16px;border-radius:8px
 font-weight:600;text-decoration:none}a.button.patreon{background:#f96854}pre{white-space:pre-wrap;word-break:break-all;
 background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px}
 """
-SIGN_IN = "<a class='button patreon' href='/patreon/login'>Sign in with Patreon</a>"
+SIGN_IN = f"<a class='button patreon' href='{html.escape(config.PUBLIC_BASE)}/patreon/login'>Sign in with Patreon</a>"
 
 
 def e(value):
@@ -459,8 +460,9 @@ def signed_in_page(result):
     name = result["first_name"] or ((m or {}).get("full_name") or "").split(" ")[0] or "there"
     join = f"<a class=button href='{e(config.PATREON_PAGE)}/membership'>See the tiers on Patreon</a>"
     if not m:
-        return info_page(f"Hi {name}", "<p>You're not a member of MaQiaTTo on Patreon yet. Members of the paid tiers "
-                         "get:</p>" + tiers_list() + join)
+        return info_page(f"Hi {name}", "<p>You're not a member of MaQiaTTo on Patreon yet. You don't need to be one "
+                         "for the free public broker: <a href='https://maqiatto.com/signup'>sign up at maqiatto.com"
+                         "</a>. Members of the paid tiers get:</p>" + tiers_list() + join)
     if m["patron_status"] == "active_patron":
         return info_page(f"Hi {name}", "<p>Your membership is active, but your page isn't ready yet. Please try again "
                          "in a few minutes, or message us on Patreon.</p>")
@@ -484,7 +486,8 @@ def join_page():
     "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
     "<li>Then sign in here with Patreon to set up your own broker.</li></ol>"
     "<p>Already a member? Sign in with your Patreon account:</p>" + SIGN_IN +
-    "<p>Already have an account on br5.maqiatto.com? <a href='/login'>Log in</a>.</p></section>"
+    "<p>Already have an account on br5.maqiatto.com? <a href='https://br5.maqiatto.com/login'>Log in</a>.</p>"
+    "</section>"
     "<p class=muted>Looking for the free public broker? Sign up at "
     "<a href='https://maqiatto.com/signup'>maqiatto.com</a>.</p>"))
 
@@ -557,8 +560,9 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def same_origin(self):
-        origin = self.headers.get("Origin") or self.headers.get("Referer") or ""
-        return origin.startswith(config.PUBLIC_BASE)
+        # Scheme and host must match exactly ("https://maqiatto.com.example" must not pass).
+        src = urllib.parse.urlsplit(self.headers.get("Origin") or self.headers.get("Referer") or "")
+        return f"{src.scheme}://{src.netloc}".lower() == config.PUBLIC_BASE.lower()
 
     # ---------- routing
     def do_HEAD(self):
@@ -604,6 +608,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, page_html("MaQiaTTo Terms of Use", terms.body(config.PUBLIC_BASE, config.API_BASE),
                                                 index=True))
             if path == "/patreon/login":
+                if (self.headers.get("Host") or "").split(":")[0].lower() != config.OAUTH_HOST:
+                    # The state cookie must be set on the host Patreon sends the patron back to.
+                    return self.send(302, "", extra={"Location": f"https://{config.OAUTH_HOST}/patreon/login"})
                 state = secrets.token_urlsafe(24)
                 return self.send(302, "", extra={
                     "Location": oauth.authorize_url(state),
@@ -706,7 +713,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, info_page("Sign-in failed", "<p>Patreon didn't confirm the sign-in. Please try "
                                             "again.</p>" + again), extra=clear)
         if result["token"]:
-            return self.send(303, "", extra=dict(clear, Location=f"/p/{result['token']}"))
+            return self.send(303, "", extra=dict(clear, Location=f"{config.PUBLIC_BASE}/p/{result['token']}"))
         self.send(200, signed_in_page(result), extra=clear)
 
     # ---------- mail
@@ -1160,8 +1167,8 @@ def _admin_mail():
                    f"<td>{c.get('failed', 0)}</td><td>{c.get('skipped', 0)}</td><td>{c.get('baseline', 0)}</td>"
                    f"<td>{actions}</td></tr>")
     out.append("</table></div><p class=muted>New members get their mail automatically while mail is on (once per "
-               "kind). Existing members get nothing unless you send it here. The invitations carry a one-click "
-               "unsubscribe.</p></section>")
+               "kind). Existing members get nothing unless you send it here; existing free followers are never "
+               "invited. The invitations carry a one-click unsubscribe.</p></section>")
     return "".join(out)
 
 

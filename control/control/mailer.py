@@ -11,7 +11,8 @@ Mode (setting mail_mode, changed on the admin page):
   test  every mail goes to the admin's test address instead (setting mail_test_to), marked [TEST]
   on    mails go to members
 Members who existed when mail was first set up are recorded as 'baseline': they get nothing
-automatically. The admin page can send them a kind's mail on purpose.
+automatically. The admin page can send them a kind's mail on purpose, except the free invitation
+(NO_CAMPAIGN): the operator decided on 2026-12-10 that existing free followers are not invited.
 """
 import email.message
 import email.utils
@@ -30,6 +31,7 @@ from . import config, store
 
 log = logging.getLogger("mail")
 KINDS = ("welcome_paid", "thanks_benefits", "invite_free")
+NO_CAMPAIGN = {"invite_free"}   # never sent to existing (baseline) members, only to new free followers
 BENEFITS_MAX_CENTS = 330           # $3.30 and below: the "thanks" mail; above: the welcome mail
 SEND_GAP = 1.0                     # seconds between mails (SES sending rate)
 _queue = queue.Queue()
@@ -138,6 +140,8 @@ def campaign(kind):
     """Admin: send kind's mail to the members recorded as 'baseline' for it who still qualify. -> count."""
     if kind not in KINDS:
         raise MailError("unknown kind")
+    if kind in NO_CAMPAIGN:
+        raise MailError("existing free followers are not invited")
     if mode() == "off":
         raise MailError("mail is off")
     tiers, n = _tiers(), 0
@@ -151,6 +155,8 @@ def campaign(kind):
 
 
 def campaign_size(kind):
+    if kind in NO_CAMPAIGN:
+        return 0
     tiers = _tiers()
     return sum(1 for row in store.query("SELECT p.* FROM patrons p JOIN mail_log m USING (member_id) "
                                         "WHERE m.kind=%s AND m.status='baseline'", (kind,))
