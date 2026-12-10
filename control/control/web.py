@@ -46,35 +46,85 @@ STATUS_TEXT = {"active_patron": "Active", "declined_patron": "Payment declined",
                "former_patron": "Ended", None: "Free follower"}
 
 CSS = """
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--muted:#5d6675;--line:#e3e6eb;--accent:#0b6bcb;
---ok:#1a7f37;--warn:#9a6700;--bad:#c62828}
-@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--ink:#e6e9ee;--muted:#9aa3b1;
---line:#2d333d;--accent:#5aa9ff;--ok:#4ac26b;--warn:#d4a72c;--bad:#ff6b6b}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
-font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:760px;margin:0 auto;padding:24px 16px 48px}main.wide{max-width:1200px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}
-a{color:var(--accent)}.muted{color:var(--muted)}footer{margin:24px 0 8px;font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
-padding:18px;margin:16px 0}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
-dt{color:var(--muted)}dd{margin:0;word-break:break-word}.ok{color:var(--ok)}.warn{color:var(--warn)}
-.bad{color:var(--bad)}label{display:block;margin:10px 0 4px;font-weight:600}
-input[type=email],input[type=password],input[type=text]{width:100%;padding:9px 10px;border:1px solid var(--line);
-border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
-button{margin-top:14px;padding:9px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;
-font:inherit;font-weight:600;cursor:pointer}button.small{margin:0;padding:4px 10px;font-size:13px}
-.note{padding:10px 12px;border-radius:8px;border:1px solid var(--line);margin:12px 0}
-table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:7px 8px;
-border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
-.scroll{overflow-x:auto}code{font-size:13px}input.link{font-size:12px;padding:5px 6px;min-width:260px}
-form.inline{display:flex;gap:6px;align-items:center;margin:0}form.inline input{flex:1;min-width:110px;padding:5px 8px}form.inline button{margin:0}
-textarea,select{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);
-color:var(--ink);font:12px/1.4 ui-monospace,Consolas,monospace}select{font:inherit;width:auto}
-td input[type=text]{padding:5px 7px;min-width:90px}label.check{font-weight:400}label.check input{margin-right:6px}
-.bridge{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0}.bridge h3{font-size:15px;margin:0 0 8px}
-details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}
-a.button{display:inline-block;margin-top:10px;padding:9px 16px;border-radius:8px;background:var(--accent);color:#fff;
-font-weight:600;text-decoration:none}a.button.patreon{background:#f96854}pre{white-space:pre-wrap;word-break:break-all;
-background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px}
+:root{color-scheme:light dark;--bg:#f6f7f9;--surface:#fff;--surface-2:#eef1f5;--ink:#0f172a;--muted:#475569;
+--line:#e2e8f0;--accent:#1a64c8;--on-accent:#fff;--accent-soft:#e3eefb;--ok:#13703a;--ok-soft:#e3f4e9;
+--warn:#8a5300;--warn-soft:#fbf1d6;--bad:#b91c1c;--bad-soft:#fbe7e7;--brew:#8f4e12;--brew-soft:#f7ece0}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0f14;--surface:#121821;--surface-2:#1a2230;--ink:#e6eaf0;
+--muted:#9aa6b5;--line:#263142;--accent:#5aa9ff;--on-accent:#06101f;--accent-soft:#122640;--ok:#4ade80;
+--ok-soft:#0f2a1a;--warn:#facc15;--warn-soft:#2a230c;--bad:#f87171;--bad-soft:#2d1416;--brew:#f0b27a;
+--brew-soft:#2a1c10}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,
+sans-serif;min-height:100vh;display:flex;flex-direction:column}
+a{color:var(--accent);text-underline-offset:2px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top .in,.foot .in{max-width:1240px;margin:0 auto;padding:10px 20px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:19px;
+letter-spacing:-.01em;min-height:44px}
+.top nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:2px}
+.top nav a{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;color:var(--muted);
+text-decoration:none;font-weight:600;font-size:14px}.top nav a:hover{background:var(--surface-2);color:var(--ink)}
+main{width:100%;max-width:820px;margin:0 auto;padding:32px 20px 16px;flex:1}main.wide{max-width:1240px}
+h1,h2,h3{letter-spacing:-.01em;line-height:1.25}h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:0 0 12px}
+h3{font-size:16px;margin:0 0 8px}p{margin:10px 0}ul{padding-left:20px}li{margin:6px 0}
+.muted{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;margin:20px 0}
+.card>p:first-child,.card>h2+p{margin-top:0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}
+dd{margin:0;word-break:break-word}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:3px 11px;border-radius:999px;font-size:13px;
+font-weight:600;line-height:1.5;background:var(--surface-2);color:var(--muted);white-space:nowrap;vertical-align:middle}
+.badge.ok,.badge.warn,.badge.bad{color:var(--ok);background:var(--ok-soft)}.badge.warn{color:var(--warn);
+background:var(--warn-soft)}.badge.bad{color:var(--bad);background:var(--bad-soft)}
+.badge.ok::before,.badge.warn::before,.badge.bad::before{content:"";width:7px;height:7px;border-radius:50%;
+background:currentColor}.badge.tier{background:var(--brew-soft);color:var(--brew);font-weight:700}
+.hero{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.hero h1{margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:0}
+.card .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.card .stat{background:var(--surface-2);border-color:transparent}
+.stat>span{display:block;font-size:13px;color:var(--muted)}.stat>b{display:block;margin-top:2px;font-size:17px;
+word-break:break-word}.stat>b code{font-size:13px;padding:0;background:none}.stat small{color:var(--muted);font-size:13px;font-weight:400}
+label{display:block;margin:14px 0 6px;font-weight:600;font-size:14px}
+input[type=email],input[type=password],input[type=text],textarea,select{width:100%;padding:10px 12px;
+border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+textarea{font:12.5px/1.45 ui-monospace,"JetBrains Mono",Consolas,monospace}select{width:auto}
+button,a.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin-top:16px;
+padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font:inherit;
+font-weight:600;text-decoration:none;cursor:pointer}button:hover,a.button:hover{filter:brightness(1.07)}
+button.small{min-height:34px;margin:0;padding:0 12px;font-size:13px;background:var(--surface);color:var(--ink);
+border:1px solid var(--line)}button.small:hover{background:var(--surface-2);filter:none}
+a.button.patreon{background:#f96854;color:#141518}a.button.ghost{background:var(--surface);color:var(--ink);
+border:1px solid var(--line)}
+form:has(input[name=b_agree]:not(:checked)) button[type=submit]{opacity:.45}
+.note{padding:12px 14px;border-radius:10px;margin:14px 0;background:var(--surface-2)}
+.note.ok{background:var(--ok-soft)}.note.warn{background:var(--warn-soft)}.note.bad{background:var(--bad-soft)}
+.note pre,.note input{color:var(--ink)}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:10px 12px;
+border-bottom:1px solid var(--line);vertical-align:top}tr:last-child>td{border-bottom:0}
+th{color:var(--muted);font-weight:600;font-size:13px;background:var(--surface-2);white-space:nowrap}
+code{font:13px ui-monospace,"JetBrains Mono",Consolas,monospace;background:var(--surface-2);padding:1px 6px;
+border-radius:6px}pre{white-space:pre-wrap;word-break:break-all;background:var(--surface-2);border:1px solid var(--line);
+border-radius:10px;padding:10px 12px;font:12.5px/1.5 ui-monospace,"JetBrains Mono",Consolas,monospace}
+pre code{background:none;padding:0}
+input.link{font-size:12px;padding:6px 8px;min-width:260px}
+form.inline{display:flex;gap:8px;align-items:center;margin:0}form.inline input{flex:1;min-width:110px;padding:6px 10px}
+form.inline button{margin:0}td input[type=text]{padding:6px 8px;min-width:90px}td select{padding:6px 8px}
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}label.check input{margin:4px 0 0;
+width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.bridge{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
+.bridge h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+details{margin:14px 0;border:1px solid var(--line);border-radius:12px;padding:0 16px}details[open]{padding-bottom:16px}
+summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:44px;display:flex;align-items:center}
+.foot{border-top:1px solid var(--line);margin-top:24px}.foot .in{padding:18px 20px;font-size:14px;color:var(--muted)}
+.foot a{color:var(--muted);text-decoration:none}.foot a:hover{color:var(--ink);text-decoration:underline}
+.foot .sp{flex:1}.actions{display:flex;flex-wrap:wrap;gap:0 10px}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:16px 0}
+.plan{border:1px solid var(--line);border-radius:12px;padding:14px 16px}.plan p{margin:8px 0 0}
+.plan .price b{font-size:24px;letter-spacing:-.01em}.plan .badge{white-space:normal;border-radius:8px}
+@media (max-width:640px){h1{font-size:24px}main{padding-top:22px}.card{padding:16px;border-radius:12px}
+dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:10px}.top nav{margin-left:0}}
 """
 SIGN_IN = f"<a class='button patreon' href='{html.escape(config.PUBLIC_BASE)}/patreon/login'>Sign in with Patreon</a>"
 
@@ -91,14 +141,42 @@ def date(d):
     return d.strftime("%d %b %Y") if d else ""
 
 
+LOGO = ("<svg width=32 height=32 viewBox='0 0 32 32' aria-hidden=true><rect width=32 height=32 rx=9 "
+        "style='fill:var(--accent)'/><path d='M10.5 21.5a7.5 7.5 0 0 1 11 0M7 17.6a12.5 12.5 0 0 1 18 0' "
+        "style='stroke:var(--on-accent);fill:none' stroke-width=2.2 stroke-linecap=round /><circle cx=16 cy=24.6 "
+        "r=2.1 style='fill:var(--on-accent)'/></svg>")
+
+
 def page_html(title, body, wide=False, index=False):
-    foot = (f"<footer class=muted><a href='{e(config.PUBLIC_BASE)}/patreon/terms'>Terms of Use</a> &middot; "
-            f"<a href='https://maqiatto.com'>maqiatto.com</a></footer>")
+    base = e(config.PUBLIC_BASE)
+    head = (f"<header class=top><div class=in><a class=brand href='https://maqiatto.com'>{LOGO}MaQiaTTo</a>"
+            f"<nav aria-label=Main><a href='https://maqiatto.com'>Free broker</a>"
+            f"<a href='{e(config.API_BASE)}/'>API</a><a href='{e(config.PATREON_PAGE)}'>Patreon</a>"
+            f"<a href='{base}/patreon/login'>Your page</a></nav></div></header>")
+    foot = (f"<footer class=foot><div class=in><span>&copy; MaQiaTTo</span><span class=sp></span>"
+            f"<a href='{base}/patreon/terms'>Terms of Use</a><a href='https://maqiatto.com/contact'>Contact</a>"
+            f"<a href='{e(config.PATREON_PAGE)}'>Patreon</a><a href='https://maqiatto.com'>maqiatto.com</a></div></footer>")
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             + ("" if index else "<meta name=robots content=noindex>")
             + f"<title>{e(title)}</title><style>{CSS}</style></head>"
-            f"<body><main{' class=wide' if wide else ''}>{body}{foot}</main></body></html>")
+            f"<body>{head}<main{' class=wide' if wide else ''}>{body}</main>{foot}</body></html>")
+
+
+def badge(text, cls=""):
+    return f"<span class='badge {e(cls)}'>{e(text)}</span>"
+
+
+def split_status(text):
+    """'Running (your latest changes apply within a minute)' -> ('Running', 'your latest ... minute')"""
+    m = re.match(r"^(.{1,40}?)(?:: |\. )(.+)$", text) or re.match(r"^(.{1,40}?) \((.+)\)$", text)
+    return (m.group(1), m.group(2)) if m else (text, "")
+
+
+def stats(items):
+    """Summary boxes: [(label, value html), ...]."""
+    return ("<div class=stats>" + "".join(f"<div class=stat><span>{e(k)}</span><b>{v}</b></div>" for k, v in items)
+            + "</div>")
 
 
 def pledge_notice(p):
@@ -181,21 +259,22 @@ def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=N
     if named:
         ports += (f"<dt>Secure WebSocket on port 443</dt><dd><code>wss://{e(host)}/mqtt</code> "
                   f"<span class=muted>(gets through firewalls that block other ports)</span></dd>")
-    out = [f"<p>Your own MQTT broker. Only the logins below can connect, and each of them can use every topic, "
-           f"including the wildcards + and #.</p>",
-           f"<dl><dt>Status</dt><dd class={cls}>{e(text)}</dd><dt>Host</dt><dd><code>{e(host)}</code></dd>"
-           + (f"<dt>Own address</dt><dd class=warn>{e(brokers.fqdn(b['name']))} is being set up, usually within a "
-              f"few minutes. Until then, use {e(config.PRIVATE_HOST)}.</dd>" if b["name"] and not named else "")
-           + f"{ports}"
-           + (f"<dt>Connected now</dt><dd>{e(b['clients'])} clients <span class=muted>"
-              f"({e(b['clients_at'].strftime('%H:%M'))} UTC)</span></dd>" if b.get("clients") is not None
-              and b.get("clients_at") else "")
-           + f"<dt>Limits</dt><dd>{e(b['max_conn']) + ' connections per port' if b['max_conn'] else 'No connection limit'}"
-           f", messages up to {brokers.MAX_PACKET_MB} MB</dd>"
-           f"<dt>Backups</dt><dd>Stored messages and sessions are saved every night and kept for 7 days"
-           + (f" (last: {e(b['backup_at'].strftime('%Y-%m-%d %H:%M'))} UTC)" if b.get("backup_at") else
-              " (the first one runs tonight)")
-           + ". To restore one, message us on Patreon.</dd></dl>",
+    connected = (f"{e(b['clients'])} clients <small>{e(b['clients_at'].strftime('%H:%M'))} UTC</small>"
+                 if b.get("clients") is not None and b.get("clients_at") else "<small>not measured yet</small>")
+    limits = (f"{e(b['max_conn'])} connections per port" if b["max_conn"] else "No connection limit")
+    backup = (f"Nightly, last {e(b['backup_at'].strftime('%d %b %H:%M'))} UTC" if b.get("backup_at")
+              else "Nightly, first one tonight")
+    short, more = split_status(text)
+    out = [f"<div class=hero><h2 style='margin:0'>Your own MQTT broker</h2>{badge(short, cls)}</div>"
+           + (f"<p class={cls}>{e(more[:1].upper() + more[1:])}</p>" if more else "")
+           + f"<p class=muted>Only the logins below can connect, and each of them can use every topic, including "
+           f"the wildcards + and #.</p>",
+           stats([("Address", f"<code>{e(host)}</code>"), ("Connected now", connected),
+                  ("Limits", f"{limits}<br><small>messages up to {brokers.MAX_PACKET_MB} MB</small>"),
+                  ("Backups", f"{backup}<br><small>kept 7 days; message us on Patreon to restore</small>")]),
+           (f"<div class='note warn'>{e(brokers.fqdn(b['name']))} is being set up, usually within a few minutes. "
+            f"Until then, use {e(config.PRIVATE_HOST)}.</div>" if b["name"] and not named else ""),
+           f"<h3 style='margin-top:18px'>Ports</h3><dl>{ports}</dl>",
            f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
            f"the system's certificates work as they are. WebSocket clients can use any path, such as /mqtt.</p>"]
     if error:
@@ -330,8 +409,10 @@ def bridges_block(b, manage, data=None):
     for br in items:
         text, cls = brokers.bridge_status(br, b)
         cid = br["client_id"] or f"maqiatto-{b['id']}-{br['id']}"
-        out.append(f"<div class=bridge><h3>{e(br['label'] or br['host'])}</h3><dl>"
-                   f"<dt>Status</dt><dd class={cls}>{e(text)}</dd>"
+        short, more = split_status(text)
+        out.append(f"<div class=bridge><h3>{e(br['label'] or br['host'])} {badge(short, cls)}</h3>"
+                   + (f"<p class={cls} style='margin-top:0'>{e(more[:1].upper() + more[1:])}</p>" if more else "")
+                   + "<dl>"
                    f"<dt>Other broker</dt><dd><code>{e(br['host'])}:{br['port']}</code> "
                    f"{'with TLS' if br['tls'] else 'without TLS'}</dd>"
                    f"<dt>Login there</dt><dd>{e(br['remote_user']) if br['remote_user'] else 'none'}</dd>"
@@ -451,7 +532,9 @@ def info_page(title, body):
 def tiers_list():
     paid = sorted((t for t in service.tiers().values() if t["amount_cents"] > 0), key=lambda t: t["amount_cents"])
     lines = mailer._tier_lines({t["id"]: t for t in paid})
-    return "<ul>" + "".join(f"<li><b>{e(t)}</b> ({e(p)}/month): {e(x)}</li>" for t, p, x in lines) + "</ul>"
+    return ("<div class=plans>" + "".join(f"<div class=plan><span class='badge tier'>{e(t)}</span>"
+                                          f"<p class=price><b>{e(p)}</b> /month</p><p>{e(x)}</p></div>"
+                                          for t, p, x in lines) + "</div>")
 
 
 def signed_in_page(result):
@@ -461,8 +544,9 @@ def signed_in_page(result):
     join = f"<a class=button href='{e(config.PATREON_PAGE)}/membership'>See the tiers on Patreon</a>"
     if not m:
         return info_page(f"Hi {name}", "<p>You're not a member of MaQiaTTo on Patreon yet. You don't need to be one "
-                         "for the free public broker: <a href='https://maqiatto.com/signup'>sign up at maqiatto.com"
-                         "</a>. Members of the paid tiers get:</p>" + tiers_list() + join)
+                         "for the free public broker: an email address is enough. Members of the paid tiers get "
+                         "more:</p>" + tiers_list() + "<div class=actions>" + join +
+                         "<a class='button ghost' href='https://maqiatto.com/signup'>Create a free account</a></div>")
     if m["patron_status"] == "active_patron":
         return info_page(f"Hi {name}", "<p>Your membership is active, but your page isn't ready yet. Please try again "
                          "in a few minutes, or message us on Patreon.</p>")
@@ -833,17 +917,18 @@ class Handler(BaseHTTPRequestHandler):
         status = STATUS_TEXT.get(p["patron_status"], p["patron_status"])
         cls = {"Active": "ok", "Payment declined": "bad"}.get(status, "warn")
         name = (p["full_name"] or "").split(" ")[0] or "there"
-        body = [f"<h1>Hi {e(name)}</h1><p class=muted>Your private MaQiaTTo page. Please don't share "
-                f"this link. To come back later, <a href='/patreon/login'>sign in with Patreon</a>.</p>",
-                "<section class=card><h2>Your membership</h2><dl>",
-                f"<dt>Tier</dt><dd>{e(tier['title']) if tier else '-'} "
-                f"{e(money(tier['amount_cents'])) + '/month' if tier else ''}</dd>",
-                f"<dt>Status</dt><dd class={cls}>{e(status)}</dd>"]
+        body = [f"<div class=hero><h1>Hi {e(name)}</h1>" + (badge(tier["title"], "tier") if tier else "")
+                + badge(status, cls) + "</div>"
+                f"<p class=muted>Your private MaQiaTTo page. Please don't share this link. To come back later, "
+                f"<a href='/patreon/login'>sign in with Patreon</a>.</p>"]
+        member = [("Tier", f"{e(tier['title'])}<br><small>{e(money(tier['amount_cents']))}/month</small>"
+                   if tier else "-"), ("Membership", e(status))]
         if p["next_charge_date"] and p["patron_status"] == "active_patron":
-            body.append(f"<dt>Next billing</dt><dd>{e(date(p['next_charge_date']))}</dd>")
+            member.append(("Next billing", e(date(p["next_charge_date"]))))
+        body.append(stats(member) + pledge_notice(p))
         own = broker or (active and plan and not found["site"])
-        body.append("</dl>" + pledge_notice(p) + "</section><section class=card><h2>"
-                    + ("Your broker" if own else "Your broker account") + "</h2>")
+        body.append("<section class=card>" + ("" if broker else "<h2>" + ("Your broker" if own else
+                                                                          "Your broker account") + "</h2>"))
         if p["patron_status"] == "declined_patron":
             body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
                         "payment method on Patreon to keep your access.</div>")
@@ -1021,10 +1106,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as err:
             hook_text = f"could not check ({e(err)})"
         counts = store.query("SELECT patron_status s, COUNT(*) n FROM patrons WHERE deleted=0 GROUP BY 1")
-        summary = ", ".join(f"{STATUS_TEXT.get(c['s'], c['s'])}: {c['n']}" for c in counts)
-        out = [f"<h1>MaQiaTTo patrons</h1><p class=muted>Last full sync: {e(store.get_setting('last_sync', 'never'))}"
-               f" &middot; {e(summary)}<br>Webhook: {hook_text}</p>",
-               "<form method=post action=/patreon/admin/sync><button class=small>Sync now</button></form>",
+        n = {c["s"]: c["n"] for c in counts}
+        n_brokers = store.query("SELECT COUNT(*) n FROM brokers WHERE state<>'deleted'")[0]["n"]
+        out = ["<div class=hero><h1>MaQiaTTo patrons</h1><form method=post action=/patreon/admin/sync>"
+               "<button class=small>Sync now</button></form></div>",
+               stats([("Paying", str(n.get("active_patron", 0))), ("Payment declined", str(n.get("declined_patron", 0))),
+                      ("Free followers", str(n.get(None, 0))), ("Former", str(n.get("former_patron", 0))),
+                      ("Private brokers", str(n_brokers))]),
+               f"<p class=muted>Last full sync: {e(store.get_setting('last_sync', 'never'))} &middot; "
+               f"Webhook: {hook_text}</p>",
                "<section class=card><h2>Paying patrons and their pages</h2><div class=scroll><table>"
                "<tr><th>Patron</th><th>Tier now</th><th>Next period</th><th>Status</th><th>Accounts</th>"
                "<th>Private page</th></tr>"]
