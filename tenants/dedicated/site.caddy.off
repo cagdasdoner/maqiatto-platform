@@ -17,6 +17,27 @@ br5.maqiatto.com {
 	}
 }
 
+# Patron API (control service, docs/api.md): the reference on / and the API on /v1/*. HTTPS only:
+# plain HTTP is refused instead of redirected, so a token sent over it fails instead of working.
+api.maqiatto.com {
+	header Strict-Transport-Security "max-age=31536000"
+	@api path / /v1/*
+	handle @api {
+		request_body {
+			max_size 100KB
+		}
+		reverse_proxy control:8090
+	}
+	handle {
+		header Content-Type application/json
+		respond `{"error": {"code": "not_found", "message": "See https://api.maqiatto.com/"}}` 404
+	}
+}
+http://api.maqiatto.com {
+	header Content-Type application/json
+	respond `{"error": {"code": "https_required", "message": "Use https://api.maqiatto.com/"}}` 403
+}
+
 # Plain HTTP stays available for the websocket test client (ws://...:8883 is blocked from
 # https pages) and the status widget; everything else -> HTTPS.
 http://br5.maqiatto.com {

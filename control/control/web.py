@@ -1,21 +1,26 @@
 """HTTP endpoints, served behind Caddy on br5.maqiatto.com:
   /patreon/webhook   Patreon webhook (HMAC-MD5 signed)
   /patreon/admin     admin overview (HTTP Basic auth)
+  /patreon/login     Sign in with Patreon (-> /patreon/oauth/callback -> the patron's page)
+  /patreon/unsubscribe   one-click unsubscribe from the invitation mails
   /p/<token>         a patron's private page: membership status + account creation
+and on api.maqiatto.com: / (API reference) and /v1/* (the patron API, control/api.py).
 """
 import base64
 import hashlib
 import hmac
 import html
+import http.cookies
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import accounts, brokers, config, patreon, service, store
+from . import accounts, api, brokers, config, mailer, oauth, patreon, service, store
 
 log = logging.getLogger("web")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -66,7 +71,11 @@ color:var(--ink);font:12px/1.4 ui-monospace,Consolas,monospace}select{font:inher
 td input[type=text]{padding:5px 7px;min-width:90px}label.check{font-weight:400}label.check input{margin-right:6px}
 .bridge{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0}.bridge h3{font-size:15px;margin:0 0 8px}
 details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}
+a.button{display:inline-block;margin-top:10px;padding:9px 16px;border-radius:8px;background:var(--accent);color:#fff;
+font-weight:600;text-decoration:none}a.button.patreon{background:#f96854}pre{white-space:pre-wrap;word-break:break-all;
+background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px}
 """
+SIGN_IN = "<a class='button patreon' href='/patreon/login'>Sign in with Patreon</a>"
 
 
 def e(value):
@@ -173,8 +182,11 @@ def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=N
            + (f"<dt>Own address</dt><dd class=warn>{e(brokers.fqdn(b['name']))} is being set up, usually within a "
               f"few minutes. Until then, use {e(config.PRIVATE_HOST)}.</dd>" if b["name"] and not named else "")
            + f"{ports}"
-           f"<dt>Limits</dt><dd>{e(b['max_conn'])} connections per port, messages up to "
-           f"{brokers.MAX_PACKET_MB} MB</dd>"
+           + (f"<dt>Connected now</dt><dd>{e(b['clients'])} clients <span class=muted>"
+              f"({e(b['clients_at'].strftime('%H:%M'))} UTC)</span></dd>" if b.get("clients") is not None
+              and b.get("clients_at") else "")
+           + f"<dt>Limits</dt><dd>{e(b['max_conn']) + ' connections per port' if b['max_conn'] else 'No connection limit'}"
+           f", messages up to {brokers.MAX_PACKET_MB} MB</dd>"
            f"<dt>Backups</dt><dd>Stored messages and sessions are saved every night and kept for 7 days"
            + (f" (last: {e(b['backup_at'].strftime('%Y-%m-%d %H:%M'))} UTC)" if b.get("backup_at") else
               " (the first one runs tonight)")
@@ -209,7 +221,8 @@ def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=N
                       f"<button class=small>Remove</button></form>" if len(names) > 1 else "")
         out.append(f"<tr><td><code>{e(n)}</code></td><td>{change}</td><td>{remove}</td></tr>")
     out.append("</table></div>")
-    if manage and len(names) < brokers.MAX_LOGINS:
+    most = brokers.max_logins(b["id"])
+    if manage and (not most or len(names) < most):
         out.append("<form method=post><input type=hidden name=action value=broker-add>"
                    "<label for=add_user>Add a login</label><input id=add_user name=username type=text required "
                    "maxlength=64 pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='login name'>"
@@ -294,6 +307,9 @@ def bridge_form(b, br=None, data=None):
         f"placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
         f"<label for=bk_{sid}>Its private key (unencrypted)</label><textarea id=bk_{sid} name=b_key rows=3 "
         f"placeholder='-----BEGIN PRIVATE KEY-----'></textarea></details>"
+        f"<label class=check><input type=checkbox name=b_agree value=1 required> I own the other broker or have "
+        f"permission to connect to it, and I accept the <a href='/patreon/terms' target=_blank>Terms of Use</a>. "
+        f"Bridge changes are recorded.</label>"
         f"<button type=submit>{'Save bridge' if br else 'Add bridge'}</button>"
         f"<span class=muted> Saving restarts your broker; clients reconnect within seconds.</span></form>")
 
@@ -332,6 +348,125 @@ def bridges_block(b, manage, data=None):
     return "".join(out)
 
 
+def _api_limits_text(lim):
+    rq, wr, rs = (int(lim.get(k) or 0) for k in ("api_per_min", "api_writes_per_min", "restarts_per_day"))
+    if not (rq or wr or rs):
+        return f"Your tier has no API limits (one safety stop: {config.API_SAFETY_PER_MIN} requests a minute)."
+    return ("Your tier: " + ", ".join([f"{rq} requests a minute" if rq else "no request limit",
+                                       f"{wr} of them changes" if wr else "no limit on changes",
+                                       f"{rs} bridge changes a day" if rs else "no daily limit on bridge changes"])
+            + ", for all your tokens together.")
+
+
+def api_block(b, p, manage, new_token=None, error=""):
+    """The patron page's API card: tokens (made and revoked only here) and how to use them."""
+    lim = config.plan_limits(p["tier_id"])
+    out = ["<section class=card><h2>API</h2><p>Manage your broker from your own scripts and servers: "
+           f"logins, bridges, status. Reference and examples: <a href='{e(config.API_BASE)}/'>"
+           f"{e(config.API_BASE[8:])}</a>.</p><p class=muted>{e(_api_limits_text(lim))}</p>"]
+    if b["api_off"]:
+        out.append("<div class='note bad'>The API is turned off for this broker: its tokens are refused. "
+                   "Please contact us.</div>")
+        manage = False
+    if error:
+        out.append(f"<div class='note bad'>{e(error)}</div>")
+    if new_token:
+        out.append("<div class='note ok'><b>Your new token.</b> Copy it now: it is shown only this once, and we "
+                   f"keep only a fingerprint of it.<input class=link type=text readonly value='{e(new_token)}' "
+                   "onclick='this.select()' style='width:100%;margin-top:6px'><pre>curl -H \"Authorization: Bearer "
+                   f"{e(new_token)}\" {e(config.API_BASE)}/v1/broker</pre></div>")
+    toks = api.tokens(b["id"])
+    if toks:
+        out.append("<div class=scroll><table><tr><th>Token</th><th>Can</th><th>Created</th><th>Last used</th>"
+                   "<th>Expires</th><th></th></tr>")
+        for t in toks:
+            revoke = (f"<form method=post class=inline><input type=hidden name=action value=broker-token-revoke>"
+                      f"<input type=hidden name=token_id value={t['id']}><button class=small>Revoke</button></form>"
+                      if manage else "")
+            used = (f"{e(t['last_used_at'].strftime('%Y-%m-%d %H:%M'))} UTC<br><span class=muted>"
+                    f"{e(t['last_used_ip'])}</span>" if t["last_used_at"] else "never")
+            exp = ("<span class=bad>expired</span>" if t["expired"] else
+                   e(date(t["expires_at"])) if t["expires_at"] else "never")
+            out.append(f"<tr><td>{e(t['name'])}</td><td>{e(t['scopes'].replace(',', ', '))}</td>"
+                       f"<td>{e(date(t['created_at']))}</td><td>{used}</td><td>{exp}</td><td>{revoke}</td></tr>")
+        out.append("</table></div>")
+    if manage:
+        out.append("<details" + (" open" if error else "") + "><summary>Make a token</summary>"
+                   "<form method=post><input type=hidden name=action value=broker-token-create>"
+                   "<label for=tk_name>Name (for you)</label><input id=tk_name name=token_name type=text "
+                   "maxlength=40 required placeholder='for example: deploy script'>"
+                   "<label>It can</label><label class=check><input type=checkbox checked disabled> read the status, "
+                   "logins, bridges and changes</label><label class=check><input type=checkbox name=scope_logins "
+                   "value=1> add logins, change passwords, remove logins</label><label class=check><input "
+                   "type=checkbox name=scope_bridges value=1> add, change and remove bridges (each change "
+                   "restarts your broker)</label>"
+                   "<label for=tk_days>Expires</label><select id=tk_days name=token_days>"
+                   "<option value=30>in 30 days</option><option value=90 selected>in 90 days</option>"
+                   "<option value=365>in a year</option><option value=0>never</option></select>"
+                   "<p class=muted>A token works like a password for your broker. Keep it on your servers, never in "
+                   "a web page or an app others can download.</p>"
+                   "<button type=submit>Make token</button></form></details>")
+    out.append("</section>")
+    return "".join(out)
+
+
+ACTION_TEXT = {"broker.create": "Broker created", "broker.name": "Address set", "login.add": "Login added",
+               "login.password": "Password changed", "login.remove": "Login removed", "bridge.add": "Bridge added",
+               "bridge.change": "Bridge changed", "bridge.remove": "Bridge removed", "token.create": "API token made",
+               "token.revoke": "API token revoked", "bridge.refused": "Bridge not saved", "broker.stop": "Broker stopped",
+               "broker.start": "Broker started", "broker.delete": "Broker deleted", "api.off": "API turned off",
+               "api.on": "API turned on"}
+
+
+def changes_block(b):
+    rows = brokers.recent_changes(b["id"], 15)
+    if not rows:
+        return ""
+    names = {str(r["id"]): r["name"] for r in store.query("SELECT id, name FROM api_tokens WHERE broker_id=%s",
+                                                           (b["id"],))}
+    out = ["<section class=card><h2>Recent changes</h2><div class=scroll><table><tr><th>When (UTC)</th>"
+           "<th>From</th><th>What</th><th>Result</th></tr>"]
+    for r in rows:
+        src = r["source"]
+        if src.startswith("api:"):
+            src = f"API ({names.get(src[4:], 'token')})"
+        what = ACTION_TEXT.get(r["action"], r["action"]) + (f": {r['target']}" if r["target"] else "")
+        ok = r["result"] == "ok"
+        out.append(f"<tr><td>{e(r['at'].strftime('%Y-%m-%d %H:%M'))}</td><td>{e(src)}<br><span class=muted>"
+                   f"{e(r['ip'] or '')}</span></td><td>{e(what)}</td><td class={'ok' if ok else 'bad'}>"
+                   f"{e('done' if ok else r['result'])}</td></tr>")
+    return "".join(out) + "</table></div></section>"
+
+
+def info_page(title, body):
+    return page_html(title, f"<h1>{e(title)}</h1><section class=card>{body}</section>")
+
+
+def tiers_list():
+    paid = sorted((t for t in service.tiers().values() if t["amount_cents"] > 0), key=lambda t: t["amount_cents"])
+    lines = mailer._tier_lines({t["id"]: t for t in paid})
+    return "<ul>" + "".join(f"<li><b>{e(t)}</b> ({e(p)}/month): {e(x)}</li>" for t, p, x in lines) + "</ul>"
+
+
+def signed_in_page(result):
+    """After Sign in with Patreon, for someone without a private page."""
+    m = result["member"]
+    name = result["first_name"] or ((m or {}).get("full_name") or "").split(" ")[0] or "there"
+    join = f"<a class=button href='{e(config.PATREON_PAGE)}/membership'>See the tiers on Patreon</a>"
+    if not m:
+        return info_page(f"Hi {name}", "<p>You're not a member of MaQiaTTo on Patreon yet. Members of the paid tiers "
+                         "get:</p>" + tiers_list() + join)
+    if m["patron_status"] == "active_patron":
+        return info_page(f"Hi {name}", "<p>Your membership is active, but your page isn't ready yet. Please try again "
+                         "in a few minutes, or message us on Patreon.</p>")
+    if m["patron_status"] in ("former_patron", "declined_patron"):
+        return info_page(f"Hi {name}", "<p>Your paid membership has ended. Join a paid tier again to get your page "
+                         "back:</p>" + tiers_list() + join)
+    return info_page(f"Hi {name}", "<p>Thanks for following MaQiaTTo! The free public broker at "
+                     "<a href='https://maqiatto.com'>maqiatto.com</a> is yours to use. For more, the paid tiers "
+                     "give you:</p>" + tiers_list() + join)
+
+
 # Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
 def join_page():
     # Tier names come from Patreon (synced), so renaming a tier there updates this page.
@@ -342,9 +477,9 @@ def join_page():
     "<section class=card><p>Members of the " + " and ".join(f"<b>{e(t)}</b>" for t in titles) +
     " tiers get their own MQTT broker.</p><ol>"
     "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
-    "<li>You'll then receive a private link where you set up your own broker.</li></ol>"
-    "<p>Already a member? Use the private link you received, or message us on Patreon if you can't find it.</p>"
-    "<p>Already have an account? <a href='/login'>Log in</a>.</p></section>"
+    "<li>Then sign in here with Patreon to set up your own broker.</li></ol>"
+    "<p>Already a member? Sign in with your Patreon account:</p>" + SIGN_IN +
+    "<p>Already have an account on br5.maqiatto.com? <a href='/login'>Log in</a>.</p></section>"
     "<p class=muted>Looking for the free public broker? Sign up at "
     "<a href='https://maqiatto.com/signup'>maqiatto.com</a>.</p>"))
 
@@ -355,8 +490,24 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- plumbing
     def log_message(self, fmt, *args):
-        path = re.sub(r"^/p/[^/?]+", "/p/<token>", self.path)
+        # No query strings (OAuth codes, unsubscribe signatures) and no page tokens in the log.
+        path = re.sub(r"^/p/[^/?]+", "/p/<token>", self.path.split("?")[0])
         log.info("%s %s -> %s", self.command, path, args[1] if len(args) > 1 else "")
+
+    def client_ip(self):
+        # Caddy sets X-Forwarded-For to the real client (it drops what clients send).
+        return ((self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0])[:45]
+
+    def cookie(self, name):
+        jar = http.cookies.SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie") or "")
+        except http.cookies.CookieError:
+            return ""
+        return jar[name].value if name in jar else ""
+
+    def is_api_host(self):
+        return (self.headers.get("Host") or "").split(":")[0].lower() == config.API_BASE[8:]
 
     def send(self, status, body, ctype="text/html; charset=utf-8", extra=None, scripts=False):
         data = body.encode() if isinstance(body, str) else body
@@ -408,15 +559,51 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def do_PUT(self):
+        self.do_POST()
+
+    def do_DELETE(self):
+        self.do_POST()
+
+    def do_PATCH(self):   # not used by the API: answered with a JSON 405 like any other wrong method
+        self.do_POST()
+
+    def do_OPTIONS(self):   # no CORS: browsers on other sites get no preflight approval
+        self.do_POST()
+
+    def api(self):
+        parts = urllib.parse.urlsplit(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > api.MAX_BODY:
+            status, out, extra = 413, {"error": {"code": "too_large", "message": "The body is over 64 KB."}}, {}
+        else:
+            status, out, extra = api.handle(self.command, parts.path, urllib.parse.parse_qs(parts.query),
+                                            self.headers, self.rfile.read(n) if n else b"", self.client_ip())
+        self.send(status, json.dumps(out, default=str) + "\n" if out is not None else "",
+                  "application/json; charset=utf-8", extra)
+
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         try:
+            if path.startswith("/v1/"):
+                return self.api()
+            if path == "/" and self.is_api_host():
+                return self.send(200, api_docs_page())
             if path == "/patreon/health":
                 return self.send(200, "ok", "text/plain")
             if path == "/patreon/admin":
                 return self.admin_ok() and self.send(200, self.admin_page(), scripts=True)
             if path == "/patreon/join":
                 return self.send(200, join_page())
+            if path == "/patreon/login":
+                state = secrets.token_urlsafe(24)
+                return self.send(302, "", extra={
+                    "Location": oauth.authorize_url(state),
+                    "Set-Cookie": f"mq_oauth={state}; Path=/patreon/oauth; Max-Age=600; HttpOnly; Secure; SameSite=Lax"})
+            if path == "/patreon/oauth/callback":
+                return self.oauth_callback()
+            if path == "/patreon/unsubscribe":
+                return self.unsubscribe(False)
             m = re.fullmatch(r"/p/([A-Za-z0-9_-]{43})", path)
             if m:
                 return self.customer(m.group(1))
@@ -428,23 +615,38 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         try:
+            if path.startswith("/v1/"):
+                return self.api()
+            if self.command != "POST":
+                return self.send(405, "method not allowed", "text/plain")
             if path == "/patreon/webhook":
                 return self.webhook()
-            if path in ("/patreon/admin/sync", "/patreon/admin/newlink", "/patreon/admin/broker"):
+            if path == "/patreon/unsubscribe":
+                return self.unsubscribe(True)
+            if path in ("/patreon/admin/sync", "/patreon/admin/newlink", "/patreon/admin/broker", "/patreon/admin/mail"):
                 if not self.admin_ok():
                     return
                 if not self.same_origin():
                     return self.send(403, "bad origin", "text/plain")
-                if path.endswith("/sync"):
+                if path.endswith("/mail"):
+                    err = self.admin_mail(self.form())
+                    if err:
+                        return self.send(409, err, "text/plain")
+                elif path.endswith("/sync"):
                     service.jobs.put("sync")
                 elif path.endswith("/broker"):
                     f = self.form()
-                    state = {"start": "active", "stop": "stopped", "delete": "deleted"}.get(f.get("op", ""))
-                    if state and f.get("broker_id", "").isdigit():
+                    op, bid = f.get("op", ""), f.get("broker_id", "")
+                    state = {"start": "active", "stop": "stopped", "delete": "deleted"}.get(op)
+                    if bid.isdigit() and state:
                         try:
-                            brokers.set_state(int(f["broker_id"]), state)
+                            brokers.set_state(int(bid), state)
+                            brokers.audit(int(bid), "admin", "broker." + op, ip=self.client_ip())
                         except brokers.BrokerError as err:
                             return self.send(409, str(err), "text/plain")
+                    elif bid.isdigit() and op in ("api-off", "api-on"):
+                        store.execute("UPDATE brokers SET api_off=%s WHERE id=%s", (int(op == "api-off"), int(bid)))
+                        brokers.audit(int(bid), "admin", op.replace("-", "."), ip=self.client_ip())
                 else:
                     service.new_page_token(self.form().get("member_id", ""))
                 return self.send(303, "", extra={"Location": "/patreon/admin"})
@@ -477,13 +679,78 @@ class Handler(BaseHTTPRequestHandler):
             service.jobs.put((event_id, event, member_id, payload))
         self.send(200, "ok", "text/plain")
 
+    # ---------- Sign in with Patreon
+    def oauth_callback(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        clear = {"Set-Cookie": "mq_oauth=; Path=/patreon/oauth; Max-Age=0; HttpOnly; Secure; SameSite=Lax"}
+        again = f"<p>{SIGN_IN}</p>"
+        if q.get("error"):
+            return self.send(200, info_page("Sign-in cancelled", "<p>You didn't allow the sign-in on Patreon. "
+                                            "Nothing was shared with us.</p>" + again), extra=clear)
+        state, cookie = (q.get("state") or [""])[0], self.cookie("mq_oauth")
+        if not state or not cookie or not hmac.compare_digest(state, cookie):
+            return self.send(400, info_page("Please sign in again", "<p>This sign-in link expired or was opened in "
+                                            "another browser.</p>" + again), extra=clear)
+        try:
+            result = oauth.sign_in((q.get("code") or [""])[0][:200])
+        except oauth.OAuthError as err:
+            log.warning("sign-in with Patreon failed: %s", err)
+            return self.send(502, info_page("Sign-in failed", "<p>Patreon didn't confirm the sign-in. Please try "
+                                            "again.</p>" + again), extra=clear)
+        if result["token"]:
+            return self.send(303, "", extra=dict(clear, Location=f"/p/{result['token']}"))
+        self.send(200, signed_in_page(result), extra=clear)
+
+    # ---------- mail
+    def unsubscribe(self, post):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        m, s = (q.get("m") or [""])[0][:64], (q.get("s") or [""])[0][:64]
+        if not mailer.unsubscribe_ok(m, s):
+            return self.send(400, info_page("Link not valid", "<p>This unsubscribe link is not valid.</p>"))
+        if post:   # our button, or a mail client's one-click unsubscribe (List-Unsubscribe-Post)
+            self.body(4096)
+            mailer.unsubscribe(m)
+            return self.send(200, info_page("Unsubscribed", "<p>You won't get these mails from MaQiaTTo any more. "
+                                            "Mails about a paid membership you start later still reach you.</p>"))
+        self.send(200, info_page("Unsubscribe", "<p>Stop getting invitation mails from MaQiaTTo?</p>"
+                                 f"<form method=post action='/patreon/unsubscribe?{e(urllib.parse.urlencode({'m': m, 's': s}))}'>"
+                                 "<button type=submit>Unsubscribe</button></form>"))
+
+    def admin_mail(self, f):
+        """-> error text or None"""
+        op = f.get("op")
+        try:
+            if op == "mode" and f.get("mode") in ("off", "test", "on"):
+                if f["mode"] != "off" and not config.SES_SMTP_HOST:
+                    return "SES_SMTP_HOST is not set in control/secrets.env."
+                store.set_setting("mail_mode", f["mode"])
+                log.info("mail mode set to %s", f["mode"])
+            elif op == "testto":
+                to = (f.get("to") or "").strip()
+                if to and not EMAIL_RE.match(to):
+                    return "Not an email address."
+                store.set_setting("mail_test_to", to)
+            elif op == "test" and f.get("kind") in mailer.KINDS:
+                to = (f.get("to") or "").strip() or store.get_setting("mail_test_to", "")
+                if not EMAIL_RE.match(to):
+                    return "Give an address to send the test to."
+                mailer.send_test(f["kind"], to)
+            elif op == "campaign" and f.get("kind") in mailer.KINDS:
+                mailer.campaign(f["kind"])
+            else:
+                return "Unknown request."
+        except mailer.MailError as err:
+            return f"Mail failed: {err}"
+        return None
+
     # ---------- customer page
     def customer(self, token, form=None):
         rows = store.query("SELECT pg.*, p.* FROM pages pg JOIN patrons p USING (member_id) WHERE pg.token=%s",
                            (token,))
         if not rows:
             return self.send(404, page_html("Not found", "<h1>This link is not valid</h1>"
-                                            "<p class=muted>It may have been replaced by a newer link.</p>"))
+                                            "<p class=muted>It may have been replaced by a newer link. Sign in "
+                                            "with Patreon to get to your page:</p>" + SIGN_IN))
         p = rows[0]
         store.execute("UPDATE pages SET last_viewed_at=UTC_TIMESTAMP() WHERE token=%s", (token,))
         tier = service.tiers().get(p["tier_id"]) if p["tier_id"] else None
@@ -502,7 +769,11 @@ class Handler(BaseHTTPRequestHandler):
         plan = brokers.plan_for(p["tier_id"])
         broker = brokers.for_member(p["member_id"])
 
-        if form is not None and action.startswith("broker-"):
+        manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
+        new_token = api_error = None
+        if form is not None and action.startswith("broker-token-"):
+            new_token, api_error = self.token_action(p, broker, manage, action, form)
+        elif form is not None and action.startswith("broker-"):
             broker_error, broker_ok = self.broker_action(p, broker, plan, active, found, action, form)
             broker = brokers.for_member(p["member_id"])
         elif form is not None and action == "link" and perk_ok:
@@ -548,7 +819,8 @@ class Handler(BaseHTTPRequestHandler):
         cls = {"Active": "ok", "Payment declined": "bad"}.get(status, "warn")
         name = (p["full_name"] or "").split(" ")[0] or "there"
         body = [f"<h1>Hi {e(name)}</h1><p class=muted>Your private MaQiaTTo page. Please don't share "
-                f"this link.</p>", "<section class=card><h2>Your membership</h2><dl>",
+                f"this link. To come back later, <a href='/patreon/login'>sign in with Patreon</a>.</p>",
+                "<section class=card><h2>Your membership</h2><dl>",
                 f"<dt>Tier</dt><dd>{e(tier['title']) if tier else '-'} "
                 f"{e(money(tier['amount_cents'])) + '/month' if tier else ''}</dd>",
                 f"<dt>Status</dt><dd class={cls}>{e(status)}</dd>"]
@@ -561,7 +833,6 @@ class Handler(BaseHTTPRequestHandler):
             body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
                         "payment method on Patreon to keep your access.</div>")
         if broker:
-            manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
                                      brokers.has_names(p["tier_id"]),
                                      form if action == "broker-bridge-save" and broker_error else None))
@@ -596,6 +867,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             body.append("<p>Your membership is not active, so no new account can be created here.</p>")
         body.append("</section>")
+        if broker and api.has_api(p["tier_id"]):
+            body.append(api_block(broker, p, manage, new_token, api_error))
+        if broker:
+            body.append(changes_block(broker))
         if perk_ok and not on_perk_tenant:
             site = config.TENANTS[service.PERK_TENANT]["site"]
             body.append(f"<section class=card><h2>Bonus on the free broker ({e(site[8:])})</h2>")
@@ -610,18 +885,42 @@ class Handler(BaseHTTPRequestHandler):
             body.append("</section>")
         self.send(200, page_html("Your MaQiaTTo membership", "".join(body)))
 
+    def token_action(self, p, broker, manage, action, form):
+        """-> (new token or None, error or None)"""
+        if not broker or not manage or not api.has_api(p["tier_id"]):
+            return None, "API tokens can't be changed right now."
+        ip = self.client_ip()
+        try:
+            if action == "broker-token-create":
+                scopes = ["read"] + [s for s in ("logins", "bridges") if form.get(f"scope_{s}") == "1"]
+                raw = api.create_token(broker["id"], form.get("token_name"), scopes, form.get("token_days") or "90")
+                brokers.audit(broker["id"], "page", "token.create", (form.get("token_name") or "token")[:40], ip=ip)
+                return raw, None
+            if action == "broker-token-revoke":
+                tid = form.get("token_id") or ""
+                api.revoke_token(broker["id"], int(tid) if tid.isdigit() else 0)
+                brokers.audit(broker["id"], "page", "token.revoke", f"#{tid}", ip=ip)
+                return None, None
+        except brokers.BrokerError as err:
+            return None, str(err)
+        return None, "Unknown action."
+
     def broker_action(self, p, broker, plan, active, found, action, form):
-        """-> (error message, success message)"""
+        """-> (error message, success message). Every change is written to the audit log; bridge
+        attempts are recorded even when refused."""
         user = (form.get("username") or "").strip()
         pw, pw2 = form.get("password") or "", form.get("password2") or ""
+        ip = self.client_ip()
+        bridge_target = ""
         try:
             if action == "broker-create":
                 if broker or not (active and plan) or found["site"]:
                     return "A broker can't be created from this page.", ""
                 if pw != pw2:
                     return "The passwords do not match.", ""
-                brokers.create(p["member_id"], p["tier_id"], user, pw, form.get("name"))
-                return "", "Your broker is being set up. It will be ready within a minute."
+                bid = brokers.create(p["member_id"], p["tier_id"], user, pw, form.get("name"))
+                brokers.audit(bid, "page", "broker.create", user, ip=ip)
+                return "", "Your broker is being set up. It will be ready in a few seconds."
             if not broker or p["patron_status"] not in service.PERK_STATUSES or p["deleted"]:
                 return "Your broker can't be changed right now.", ""
             if action == "broker-name":
@@ -629,25 +928,39 @@ class Handler(BaseHTTPRequestHandler):
                 if new_name == broker["name"]:
                     return "", f"{brokers.fqdn(new_name)} is already your address."
                 brokers.set_name(broker, p["tier_id"], new_name)
+                brokers.audit(broker["id"], "page", "broker.name", new_name, ip=ip)
                 return "", f"Your address {brokers.fqdn(new_name)} is being set up. It usually takes a few minutes."
             if action == "broker-add":
                 brokers.add_login(broker["id"], user, pw)
-                return "", f"Login {user} added. It works within a minute."
+                brokers.audit(broker["id"], "page", "login.add", user, ip=ip)
+                return "", f"Login {user} added. It works in a few seconds."
             if action == "broker-password":
                 brokers.set_password(broker["id"], user, pw)
-                return "", f"Password of {user} changed. The new one works within a minute."
+                brokers.audit(broker["id"], "page", "login.password", user, ip=ip)
+                return "", f"Password of {user} changed. The new one works in a few seconds."
             if action == "broker-remove":
                 brokers.remove_login(broker["id"], user)
-                return "", f"Login {user} removed. It stops working within a minute."
+                brokers.audit(broker["id"], "page", "login.remove", user, ip=ip)
+                return "", f"Login {user} removed. It stops working in a few seconds."
             if action == "broker-bridge-save":
-                brokers.save_bridge(broker, form)
-                return "", ("Bridge saved. Your broker restarts with it within a minute; the bridge's status "
-                            "shows here a minute after that.")
+                editing = (form.get("bridge_id") or "").isdigit()
+                bridge_target = (f"{(form.get('b_host') or '').strip().lower()[:200]}:"
+                                 f"{(form.get('b_port') or '').strip()[:5]}")
+                bid = brokers.save_bridge(broker, form)
+                brokers.audit(broker["id"], "page", "bridge.change" if editing else "bridge.add",
+                              f"#{bid} {bridge_target}", ip=ip)
+                return "", ("Bridge saved. Your broker restarts with it in a few seconds; the bridge's status "
+                            "shows here within a minute.")
             if action == "broker-bridge-remove":
                 bid = form.get("bridge_id") or ""
+                old = next((x for x in brokers.bridges(broker["id"]) if str(x["id"]) == bid), None)
+                bridge_target = f"#{bid} {old['host']}:{old['port']}" if old else f"#{bid}"
                 brokers.remove_bridge(broker["id"], int(bid) if bid.isdigit() else 0)
-                return "", "Bridge removed. Your broker restarts without it within a minute."
+                brokers.audit(broker["id"], "page", "bridge.remove", bridge_target, ip=ip)
+                return "", "Bridge removed. Your broker restarts without it in a few seconds."
         except brokers.BrokerError as err:
+            if action.startswith("broker-bridge-"):
+                brokers.audit(broker["id"], "page", "bridge.refused", bridge_target or None, str(err), ip=ip)
             return str(err), ""
         return "Unknown action.", ""
 
@@ -743,6 +1056,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"{e(date(r['last_charge_date']))}</span></td><td>{'<br>'.join(acc) or '-'}</td><td>{page}</td></tr>")
         out.append("</table></div></section>")
         out.append(_admin_brokers(known))
+        out.append(_admin_mail())
         events = store.query("SELECT ev.received_at, ev.event, ev.signature_ok, ev.processed, p.full_name "
                              "FROM events ev LEFT JOIN patrons p USING (member_id) ORDER BY ev.id DESC LIMIT 15")
         out.append("<section class=card><h2>Latest Patreon notifications</h2><div class=scroll><table>"
@@ -761,8 +1075,10 @@ def _admin_brokers(known):
     n_logins = {r["broker_id"]: r["n"] for r in
                 store.query("SELECT broker_id, COUNT(*) n FROM broker_users GROUP BY broker_id")}
     out = ["<section class=card><h2>Private brokers</h2>"
-           f"<p class=muted>Containers mqc-&lt;n&gt; on {e(config.PRIVATE_HOST)}, applied by the host every minute "
-           "(maqctl brokers-apply). Nothing is stopped automatically: stop brokers of ended memberships here.</p>"]
+           f"<p class=muted>Containers mqc-&lt;n&gt; on {e(config.PRIVATE_HOST)}, applied by the host seconds after a "
+           "change (maqiatto-brokers-now) and checked every minute (maqctl brokers-apply). Nothing is stopped "
+           "automatically: stop brokers of ended memberships here. <i>API off</i> refuses a broker's tokens at once "
+           "(the patron keeps the page).</p>"]
     if not rows:
         return "".join(out) + "<p>None yet.</p></section>"
     out.append("<div class=scroll><table><tr><th>#</th><th>Patron</th><th>Name</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
@@ -774,6 +1090,8 @@ def _admin_brokers(known):
                 f"<br><span class=muted>{e(b['applied_at'] or '')}</span>"
                 + (f"<br><span class=bad>{e(b['apply_error'])}</span>" if b["apply_error"] else ""))
         ops = {"active": [("stop", "Stop")], "stopped": [("start", "Start"), ("delete", "Delete")]}.get(b["state"], [])
+        if b["state"] != "deleted":
+            ops = ops + [("api-on", "API on") if b["api_off"] else ("api-off", "API off")]
         buttons = "".join(
             f"<form method=post action=/patreon/admin/broker style='display:inline'"
             + (" onsubmit=\"return confirm('Delete this broker and its stored messages?')\"" if op == "delete" else "")
@@ -787,6 +1105,109 @@ def _admin_brokers(known):
                    f"{e(b['mem_mb'])} MB</td><td>{e(b['state'])}</td><td>{host}</td>"
                    f"<td>{n_logins.get(b['id'], 0)}</td><td>{buttons}</td></tr>")
     return "".join(out) + "</table></div></section>"
+
+
+KIND_TEXT = {"welcome_paid": "Welcome (tiers above $3.30): how to set up their broker",
+             "thanks_benefits": "Thank you ($3.30 tier) + what higher tiers add",
+             "invite_free": "Invitation to free followers"}
+
+
+def _admin_mail():
+    mode = mailer.mode()
+    counts = {}
+    for r in mailer.counts():
+        counts.setdefault(r["kind"], {})[r["status"]] = r["n"]
+    optouts = store.query("SELECT COUNT(*) n FROM mail_optout")[0]["n"]
+    test_to = store.get_setting("mail_test_to", "")
+
+    def post(fields, label, confirm=None, cls="small"):
+        hidden = "".join(f"<input type=hidden name={k} value='{e(v)}'>" for k, v in fields.items())
+        conf = f" onsubmit=\"return confirm('{e(confirm)}')\"" if confirm else ""
+        return (f"<form method=post action=/patreon/admin/mail style='display:inline'{conf}>{hidden}"
+                f"<button class={cls}>{e(label)}</button></form> ")
+
+    out = ["<section class=card><h2>Mail (Amazon SES)</h2>",
+           f"<p>SMTP: {'<span class=ok>' + e(config.SES_SMTP_HOST) + '</span>' if config.SES_SMTP_HOST else '<span class=bad>not set</span>'}"
+           f" &middot; From: <code>{e(config.MAIL_FROM)}</code> &middot; Unsubscribed: {optouts} &middot; "
+           f"Existing members recorded on {e(store.get_setting('mail_baseline_at', '-'))}</p>",
+           f"<p>Mode: <b class={'ok' if mode == 'on' else 'warn'}>{e(mode)}</b> &nbsp;"
+           + post({"op": "mode", "mode": "off"}, "Off")
+           + post({"op": "mode", "mode": "test"}, "Test (all mail to the test address)")
+           + post({"op": "mode", "mode": "on"}, "On (mail members)", "Send mails to members from now on?")
+           + "</p>"
+           "<form method=post action=/patreon/admin/mail class=inline style='max-width:520px'>"
+           "<input type=hidden name=op value=testto><input name=to type=email placeholder='test address' "
+           f"value='{e(test_to)}'><button class=small>Save test address</button></form>",
+           "<div class=scroll><table><tr><th>Mail</th><th>Sent</th><th>Test</th><th>Failed</th><th>Skipped</th>"
+           "<th>Existing members</th><th></th></tr>"]
+    for kind in mailer.KINDS:
+        c = counts.get(kind, {})
+        size = mailer.campaign_size(kind) if c.get("baseline") else 0
+        actions = post({"op": "test", "kind": kind, "to": test_to}, "Send me a sample") if test_to else ""
+        if size and mode != "off":
+            actions += post({"op": "campaign", "kind": kind}, f"Send to {size} existing",
+                            f"Send this mail to {size} existing members now?" + (" (TEST mode: they go to the test "
+                                                                                  "address)" if mode == "test" else ""))
+        out.append(f"<tr><td>{e(KIND_TEXT[kind])}</td><td>{c.get('sent', 0)}</td><td>{c.get('test', 0)}</td>"
+                   f"<td>{c.get('failed', 0)}</td><td>{c.get('skipped', 0)}</td><td>{c.get('baseline', 0)}</td>"
+                   f"<td>{actions}</td></tr>")
+    out.append("</table></div><p class=muted>New members get their mail automatically while mail is on (once per "
+               "kind). Existing members get nothing unless you send it here. The invitations carry a one-click "
+               "unsubscribe.</p></section>")
+    return "".join(out)
+
+
+def api_docs_page():
+    base = e(config.API_BASE)
+    rows = [("GET", "/v1/token", "any", "This token: name, scopes, expiry"),
+            ("GET", "/v1/broker", "read", "Status, host, ports, limits, connected clients, version (ETag)"),
+            ("GET", "/v1/broker/logins", "read", "[{username}]"),
+            ("POST", "/v1/broker/logins", "logins", "{username, password} &rarr; 201"),
+            ("PUT", "/v1/broker/logins/{username}/password", "logins", "{password} &rarr; 202"),
+            ("DELETE", "/v1/broker/logins/{username}", "logins", "&rarr; 202 (409 for the last login)"),
+            ("GET", "/v1/broker/bridges", "read", "Bridges with their status"),
+            ("GET", "/v1/broker/bridges/{id}", "read", "One bridge"),
+            ("POST", "/v1/broker/bridges", "bridges", "A bridge (below) &rarr; 201 with its id"),
+            ("PUT", "/v1/broker/bridges/{id}", "bridges", "Fields to change; others are kept &rarr; 202"),
+            ("DELETE", "/v1/broker/bridges/{id}", "bridges", "&rarr; 202"),
+            ("GET", "/v1/audit?limit=100", "read", "Recent changes from your page and the API")]
+    table = "".join(f"<tr><td><code>{m}</code></td><td><code>{p}</code></td><td>{s}</td><td>{d}</td></tr>"
+                    for m, p, s, d in rows)
+    body = f"""<h1>MaQiaTTo API</h1><p class=muted>For patrons with a private broker. Base URL: <code>{base}/v1/</code></p>
+<section class=card><h2>Authentication</h2><p>Make a token on your MaQiaTTo page (<a href='{e(config.PUBLIC_BASE)}/patreon/login'>sign in
+with Patreon</a>), and send it with every request:</p><pre>curl -H "Authorization: Bearer mqa_..." {base}/v1/broker</pre>
+<p>A token belongs to one broker and has scopes: <b>read</b> (always), <b>logins</b>, <b>bridges</b>. Revoke it on your page
+at any time. HTTPS only; plain HTTP is refused. Keep tokens on your servers: the API doesn't answer browsers on other sites
+(no CORS).</p></section>
+<section class=card><h2>Endpoints</h2><div class=scroll><table><tr><th>Method</th><th>Path</th><th>Scope</th><th>Body &rarr; answer</th></tr>
+{table}</table></div></section>
+<section class=card><h2>Examples</h2><pre>curl -X POST {base}/v1/broker/logins -H "Authorization: Bearer $TOKEN" \\
+  -H "Content-Type: application/json" -d '{{"username": "sensor-12", "password": "a long secret"}}'
+
+curl -X POST {base}/v1/broker/bridges -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{{
+  "label": "cloud", "host": "broker.example.com", "port": 8883, "tls": true,
+  "username": "site1", "password": "secret", "permission": true,
+  "topics": [{{"dir": "out", "topic": "sensors/#", "qos": 1, "remote": "site1/"}},
+             {{"dir": "in", "topic": "commands/#", "qos": 1, "local": "cloud/"}}]}}'</pre>
+<p>Bridge fields: <code>host</code>, <code>port</code>, <code>topics</code> (required when adding), <code>label</code>,
+<code>tls</code> (default true), <code>username</code>, <code>password</code>, <code>client_id</code>, <code>ca</code>,
+<code>cert</code>, <code>key</code> (PEM), <code>clear_certificates</code>. Each topic: <code>dir</code> (out or in),
+<code>topic</code>, <code>qos</code>, <code>local</code> and <code>remote</code> prefixes. Every bridge request needs
+<code>"permission": true</code>: you own the other broker or have permission to connect to it
+(<a href='{e(config.PUBLIC_BASE)}/patreon/terms'>Terms of Use</a>).</p></section>
+<section class=card><h2>Answers</h2><ul>
+<li>JSON. Errors: <code>{{"error": {{"code": "...", "message": "..."}}}}</code> with the HTTP status (400 invalid, 401 token,
+403 scope or plan, 404, 409 conflict or limit, 412 version, 415 not JSON, 429 too many requests: see <code>Retry-After</code>,
+503 the API is paused for maintenance). 20 failed authentications from one IP block it for 10 minutes.</li>
+<li>Changes answer <b>202</b> with the broker's new <code>version</code>. They apply within seconds: poll
+<code>GET /v1/broker</code> until <code>applied_version</code> equals it.</li>
+<li><code>GET /v1/broker</code> sends <code>ETag: "&lt;version&gt;"</code>; send <code>If-Match</code> with a change to make
+sure nobody changed the broker in between (412 otherwise).</li>
+<li>Passwords, keys and certificates are never sent back.</li>
+<li>Limits depend on your tier and are shown on your page and in <code>GET /v1/broker</code>. They count all of a
+broker's tokens together.</li>
+<li>Using the API means accepting the <a href='{e(config.PUBLIC_BASE)}/patreon/terms'>Terms of Use</a>.</li></ul></section>"""
+    return page_html("MaQiaTTo API", body)
 
 
 def serve():

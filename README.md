@@ -54,9 +54,12 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
   automatically yet.
 - `/patreon/join` – where br5's `/signup` and `/register` redirect (Caddy). Signup on br5 is closed;
   paid accounts are created only from patrons' private pages. maqiatto.com signup stays open.
+- `/patreon/login` → Patreon → `/patreon/oauth/callback` – **Sign in with Patreon** (below).
+- `/patreon/unsubscribe` – one-click unsubscribe from the invitation mails (below).
 - `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon),
-  private brokers (stop / start / delete), and the latest webhook events. HTTP Basic: `admin` /
-  `ADMIN_PASSWORD` from `control/secrets.env`.
+  private brokers (stop / start / delete, API off / on), mail, and the latest webhook events. HTTP Basic:
+  `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.
+- `https://api.maqiatto.com/` and `/v1/*` – the patron API (`docs/api.md`), a Caddy site of its own.
 
 Data lives in MariaDB `maqiatto_control`, which is in the nightly backup. In the tenants' broker schemas
 the `control` DB user may only read, insert and delete in `users`, and read and write `perks` (see below).
@@ -70,6 +73,42 @@ sudo docker exec maqiatto-control-control-1 python -m control status
 Patreon tokens: the service refreshes the creator token itself and keeps it in the DB. After that, the
 copies in your local `.env` are stale. Note: `will_pay_amount_cents` is in the patron's own currency, so
 don't compare it with tier prices.
+
+### Sign in with Patreon
+Patrons and followers open `https://br5.maqiatto.com/patreon/login` instead of keeping their page link.
+- OAuth 2 with the same Patreon client (scope `identity` only). The redirect URI
+  `https://br5.maqiatto.com/patreon/oauth/callback` is registered in the client's settings. A random
+  `state` in a short-lived cookie (`mq_oauth`, path `/patreon/oauth`, HttpOnly, Secure, SameSite=Lax)
+  must match, or the callback answers 400.
+- The callback reads the user's id and memberships of our campaign, refreshes those members from the
+  creator API (so a pledge made a minute ago counts), and finds the patron by `patrons.user_id`. A paying
+  patron is sent to their page; a free follower or a stranger gets the tiers and the join link. Nothing
+  from the sign-in is stored besides what the member sync stores anyway, and Patreon's access token is
+  dropped at once.
+
+### Mail (Amazon SES)
+The service sends three mails, each at most once per member (`mail_log`):
+- `welcome_paid` – tiers above $3.30: how to sign in and set up the private broker.
+- `thanks_benefits` – the $3.30 tier: thanks, the perk, and what the higher tiers add.
+- `invite_free` – free followers: the paid tiers, for unlimited and uninterrupted access.
+
+How it works:
+- SMTP with STARTTLS to the SES Mail Manager ingress endpoint (`SES_SMTP_HOST`, `SES_SMTP_PORT`,
+  `SES_SMTP_USER`, `SES_SMTP_PASS` and optionally `MAIL_FROM` / `MAIL_REPLY_TO` in `control/secrets.env`).
+  Its rule set must have a "send to internet" action, and the From domain must be a verified SES
+  identity, or mail is accepted but never delivered.
+- The mode is set on the admin page: **off** (default: nothing is sent), **test** (every mail goes to the
+  admin's test address, subject `[TEST]`), **on**. The admin page also sends one sample of each mail.
+- The members who existed when mail was set up (2026-12-10: 152) are recorded as `baseline` and get
+  nothing automatically. The admin page can send one kind to them as a campaign, once.
+- New members get theirs when the webhook or the sync sees them qualify. A mail waiting in the queue is
+  dropped if the member no longer qualifies (an upgrade, a cancellation). Nobody gets a thank-you or an
+  invitation after a welcome.
+- The two invitations carry `List-Unsubscribe` (one-click, RFC 8058) and a link signed with HMAC
+  (`mail_key` setting). Opening the link only asks; the POST unsubscribes (`mail_optout`). Members on
+  `.invalid` addresses are never mailed.
+- `sudo docker exec maqiatto-control-control-1 python -m control mail-test <kind> <address>` sends a sample
+  from the command line (`success@simulator.amazonses.com` reaches no one).
 
 ### Patron perk on the free broker: topics without the email prefix
 On maqiatto.com every topic is stored as `<email>/<topic>`, and wildcards already work inside that prefix.
@@ -123,15 +162,21 @@ their own broker instead of an account on the shared br5 broker:
   `+1` MQTT over TLS, `+2` WebSocket, `+3` Secure WebSocket (n = 1..999; broker 1 = 20010-20013). Slots
   are never reused. **The EC2 security group must allow TCP 20000-29999.**
 - Patrons create the broker and manage its logins on their page (passwords are stored only as mosquitto
-  `$7$` hashes). Every login may use every topic of its own broker. Limits (Privileges, and Independence
-  until its dedicated servers exist): 1000 connections per port and 96 MB; messages up to 1 MB. A tier
-  change adjusts the limits.
+  `$7$` hashes). Every login may use every topic of its own broker. Limits: Privileges 1000 connections
+  per port and 96 MB; Independence (until its dedicated servers exist) no connection limit and 128 MB;
+  messages up to 1 MB. Logins, API and bridge-change limits per tier are in `PLAN_LIMITS`. A tier change
+  adjusts the limits within seconds.
 - The control service only records what should exist (tables `brokers`, `broker_users`); it has no Docker
-  access. The host applies it every minute: cron runs `maqctl brokers-apply` (`scripts/brokers.py`), which
-  writes `/opt/maqiatto/brokers/<n>/config/` (mosquitto.conf, passwd, a copy of br5's certificate) and
-  `data/`, starts/restarts containers, reloads logins with SIGHUP, and records the result
-  (`applied_*`). It logs only changes, to `/var/log/maqiatto-brokers.log`. A renewed br5 certificate
-  restarts the private brokers within a minute.
+  access. The host applies it (`scripts/brokers.py`): it writes `/opt/maqiatto/brokers/<n>/config/`
+  (mosquitto.conf, passwd, a copy of br5's certificate) and `data/`, starts/restarts containers, reloads
+  logins with SIGHUP, and records the result (`applied_*`). It logs only changes, to
+  `/var/log/maqiatto-brokers.log`.
+  - **At once:** after every change the control service touches `run/control/brokers` (its only window on
+    the host, mounted at `/signal`); `maqiatto-brokers-now.path` runs `brokers.py --now`. A new broker runs
+    about 3 seconds after the patron clicks.
+  - **Every minute:** cron runs `maqctl brokers-apply` anyway (same lock), which also reads bridge status
+    and connected clients and restarts the brokers within a minute of a renewed br5 certificate.
+  - Both units are installed by `maqctl cron-install`.
 - Containers run without capabilities except SETUID/SETGID, `no-new-privileges`, 64 processes, 0.25-0.5 CPU.
   An idle broker uses about 3 MB.
 - `sudo maqctl brokers` lists them. Stopping or deleting is done on the admin page (delete needs a
@@ -180,7 +225,10 @@ mosquitto.conf, so saving a bridge restarts the broker.
 - The web form refuses private, loopback and link-local targets (every address the name resolves to must
   be public IPv4), ports such as 22/25/53/3306, `$` topics, wildcards in prefixes, and any space, quote or
   control character (nothing typed can add a line to mosquitto.conf; `scripts/brokers.py` checks again).
-  30 bridge changes per broker per day.
+  30 bridge changes per broker per day on Privileges.
+- Saving a bridge needs a tick (the API: `"permission": true`): the patron owns the other broker or has
+  permission to connect to it, and accepts the Terms of Use. Every bridge change, and every refused
+  attempt, stays in `audit_log` for good (other entries: 90 days), with the time, source and IP.
 - **Egress filter:** DNS can change after the check, so iptables decides, not the form. Chain
   `MAQIATTO-BROKERS` (filter `OUTPUT`, uid 1883 = the brokers' mosquitto user, NEW connections only)
   rejects 0/8, 10/8, 100.64/10, 127/8 (except DNS to 127.0.0.53), 169.254/16 (AWS metadata), 172.16/12

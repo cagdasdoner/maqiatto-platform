@@ -139,6 +139,36 @@ EOF
   systemctl daemon-reload
   systemctl enable --now maqiatto-egress.service
   log "installed maqiatto-egress.service (runs at boot, before docker)"
+  # The control service touches run/control/brokers after every change: apply at once instead of
+  # waiting for the next cron minute.
+  install -d -o 10001 -g 10001 -m 0755 "$ROOT/run/control"
+  cat > /etc/systemd/system/maqiatto-brokers-now.path <<EOF
+[Unit]
+Description=MaQiaTTo: apply private broker changes as soon as the control service records them
+
+[Path]
+PathModified=$ROOT/run/control/brokers
+Unit=maqiatto-brokers-now.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/maqiatto-brokers-now.service <<EOF
+[Unit]
+Description=MaQiaTTo: apply private broker changes now
+After=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 $ROOT/scripts/brokers.py $ROOT --now $ROOT/run/control/brokers
+StandardOutput=append:/var/log/maqiatto-brokers.log
+StandardError=append:/var/log/maqiatto-brokers.log
+TimeoutStartSec=600
+EOF
+  systemctl daemon-reload
+  systemctl enable --now maqiatto-brokers-now.path
+  log "installed maqiatto-brokers-now.path (changes apply within seconds; cron stays as the fallback)"
 }
 
 cmd_build() {
@@ -419,6 +449,7 @@ case "$cmd" in
   connections)  tenant_dir "${1:-}" >/dev/null
                 python3 "$ROOT/scripts/connwatch.py" "$ROOT" "$1" --report "${@:2}" ;;
   control-up)   [[ -f "$ROOT/control/secrets.env" ]] || die "run: maqctl control-init <patreon.env>"
+                install -d -o 10001 -g 10001 -m 0755 "$ROOT/run/control"   # signal dir (uid of the container)
                 "${CONTROL[@]}" up -d --build ;;
   control-webhook) "${CONTROL[@]}" exec -T control python -m control register-webhook                 "$(grep -m1 'PUBLIC_BASE:' "$ROOT/control/compose.yml" | awk '{print $2}')/patreon/webhook" ;;
   *) sed -n '2,26p' "$0"; exit 1 ;;

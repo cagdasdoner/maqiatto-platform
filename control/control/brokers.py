@@ -105,6 +105,7 @@ def set_name(broker, tier_id, name):
         hold_name(broker["name"], broker["id"])
     store.execute("UPDATE brokers SET name=%s, name_set_at=UTC_TIMESTAMP(), version=version+1 WHERE id=%s",
                   (name, broker["id"]))
+    signal()
     log.info("private broker %s named %s", broker["id"], name)
 
 
@@ -124,8 +125,49 @@ def logins(broker_id):
                         (broker_id,))]
 
 
+def signal():
+    """Tell the host to apply now (a systemd path unit watches this file). Without it, cron applies
+    within a minute."""
+    try:
+        with open(config.SIGNAL_FILE, "w") as f:
+            f.write(str(time.time()))
+    except OSError as err:
+        log.warning("could not signal the host: %s", err)
+
+
 def bump(broker_id):
     store.execute("UPDATE brokers SET version=version+1 WHERE id=%s", (broker_id,))
+    signal()
+
+
+def tier_of(broker_id):
+    rows = store.query("SELECT p.tier_id FROM brokers b JOIN patrons p USING (member_id) WHERE b.id=%s", (broker_id,))
+    return rows[0]["tier_id"] if rows else None
+
+
+def limit(broker_id, key, default):
+    """A per-tier limit from PLAN_LIMITS; 0 = none."""
+    value = config.plan_limits(tier_of(broker_id)).get(key)
+    return default if value is None else int(value)
+
+
+def max_logins(broker_id):
+    return limit(broker_id, "logins", MAX_LOGINS)
+
+
+def audit(broker_id, source, action, target=None, result="ok", ip=None):
+    """Record a change to a broker (page, api:<token id> or admin). Never record secret values."""
+    try:
+        store.execute("INSERT INTO audit_log (broker_id, source, ip, action, target, result) "
+                      "VALUES (%s, %s, %s, %s, %s, %s)",
+                      (broker_id, source[:32], ip, action[:40], (target or "")[:255] or None, str(result)[:255]))
+    except Exception:
+        log.exception("audit log write failed")
+
+
+def recent_changes(broker_id, n=100):
+    return store.query("SELECT at, source, ip, action, target, result FROM audit_log WHERE broker_id=%s "
+                       "ORDER BY id DESC LIMIT %s", (broker_id, int(n)))
 
 
 def create(member_id, tier_id, username, password, name=None):
@@ -158,6 +200,7 @@ def create(member_id, tier_id, username, password, name=None):
             cur.execute("DELETE FROM brokers WHERE id=%s", (broker_id,))
             raise
     log.info("private broker %s created for member %s", broker_id, member_id)
+    signal()
     return broker_id
 
 
@@ -166,8 +209,9 @@ def add_login(broker_id, username, password):
     check_password(password)
     if username in logins(broker_id):
         raise BrokerError("This login already exists. Use 'Change password' instead.")
-    if len(logins(broker_id)) >= MAX_LOGINS:
-        raise BrokerError(f"A broker can have at most {MAX_LOGINS} logins.")
+    most = max_logins(broker_id)
+    if most and len(logins(broker_id)) >= most:
+        raise BrokerError(f"A broker can have at most {most} logins.")
     store.execute("INSERT INTO broker_users (broker_id, username, pw_hash) VALUES (%s, %s, %s)",
                   (broker_id, username, mosquitto_hash(password)))
     bump(broker_id)
@@ -310,7 +354,8 @@ def check_pem(form):
 def _count_change(broker_id):
     now = time.time()
     recent = [t for t in _bridge_changes.get(broker_id, []) if now - t < 86400]
-    if len(recent) >= MAX_BRIDGE_CHANGES_PER_DAY:
+    most = limit(broker_id, "restarts_per_day", MAX_BRIDGE_CHANGES_PER_DAY)
+    if most and len(recent) >= most:
         raise BrokerError("Too many bridge changes today. Please try again tomorrow.")
     _bridge_changes[broker_id] = recent + [now]
 
@@ -324,6 +369,8 @@ def save_bridge(broker, form):
         raise BrokerError("This bridge doesn't exist.")
     if not bid and len(existing) >= MAX_BRIDGES:
         raise BrokerError(f"A broker can have at most {MAX_BRIDGES} bridges.")
+    if form.get("b_agree") != "1":
+        raise BrokerError("Please confirm that you own the other broker or have permission to connect to it.")
     label = (form.get("b_label") or "").strip()[:40]
     host = (form.get("b_host") or "").strip().lower().rstrip(".")
     port = int(form.get("b_port")) if (form.get("b_port") or "").isdigit() else 0
@@ -389,7 +436,7 @@ def bridge_status(b, broker):
         return "Not connected: " + (b["detail"] or "the other broker can't be reached (wrong host or port, or it "
                                     "refused the connection). Retrying."), "bad"
     if broker["applied_version"] != broker["version"]:
-        return "Starting: your broker restarts within a minute", "warn"
+        return "Starting: your broker restarts with this bridge in a few seconds", "warn"
     return "Waiting for the first status (within a minute)", "warn"
 
 
@@ -403,6 +450,7 @@ def set_state(broker_id, state):
         for r in store.query("SELECT name FROM brokers WHERE id=%s AND name IS NOT NULL", (broker_id,)):
             hold_name(r["name"], broker_id)
     store.execute("UPDATE brokers SET state=%s, version=version+1 WHERE id=%s", (state, broker_id))
+    signal()
     log.info("private broker %s set to %s", broker_id, state)
 
 
@@ -411,6 +459,7 @@ def sync_plans():
     (it is held 30 days for the broker, so an upgrade can take it back).
     A patron whose tier no longer includes a broker keeps it, name included, until the admin stops
     it (no automatic disabling yet)."""
+    changed = False
     for b in store.query("SELECT b.id, b.max_conn, b.mem_mb, b.name, p.tier_id FROM brokers b "
                          "JOIN patrons p USING (member_id) WHERE b.state IN ('active','stopped')"):
         plan = plan_for(b["tier_id"])
@@ -420,10 +469,14 @@ def sync_plans():
             store.execute("UPDATE brokers SET max_conn=%s, mem_mb=%s, version=version+1 WHERE id=%s",
                           (plan[0], plan[1], b["id"]))
             log.info("private broker %s limits changed to %s", b["id"], plan)
+            changed = True
         if b["name"] and not has_names(b["tier_id"]):
             hold_name(b["name"], b["id"])
             store.execute("UPDATE brokers SET name=NULL, version=version+1 WHERE id=%s", (b["id"],))
             log.info("private broker %s lost its name %s (tier %s)", b["id"], b["name"], b["tier_id"])
+            changed = True
+    if changed:
+        signal()
 
 
 def status(b):

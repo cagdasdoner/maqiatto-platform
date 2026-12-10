@@ -141,7 +141,7 @@ def ports(broker_id):
 
 def render_conf(b, ip):
     mqtt, mqtts, ws, wss = ports(b["id"])
-    mc = int(b["max_conn"])
+    mc = int(b["max_conn"]) if int(b["max_conn"]) > 0 else -1   # 0 in the database = no limit
     tls = "certfile /mosquitto/config/certs/fullchain.pem\nkeyfile /mosquitto/config/certs/privkey.pem\n"
     return (f"# MaQiaTTo private broker {b['id']}. Written by maqctl brokers-apply from the control\n"
             f"# database; changes here are overwritten.\n"
@@ -433,7 +433,8 @@ def _mqtt_read(sock):
 
 
 def read_states(b, ip, password):
-    """The retained bridge states on broker b ({bridge id: '1' or '0'}), read with its status login."""
+    """The retained bridge states on broker b ({bridge id: '1' or '0'}) and its connected clients
+    (key 'clients'), read with its status login."""
     sock = socket.create_connection((ip, ports(b["id"])[0]), timeout=3)
     try:
         cid = "maqiatto-status-" + os.urandom(4).hex()
@@ -442,7 +443,8 @@ def read_states(b, ip, password):
         ptype, body = _mqtt_read(sock)
         if ptype != 0x20 or body[1] != 0:
             raise RuntimeError("status login refused")
-        sock.sendall(_mqtt_packet(0x82, struct.pack("!H", 1) + _mqtt_str("$SYS/maqiatto/bridge/+/state") + b"\x00"))
+        sock.sendall(_mqtt_packet(0x82, struct.pack("!H", 1) + _mqtt_str("$SYS/maqiatto/bridge/+/state") + b"\x00"
+                                  + _mqtt_str("$SYS/broker/clients/connected") + b"\x00"))
         sock.settimeout(0.5)   # the retained states arrive right after SUBACK
         states = {}
         while True:
@@ -452,9 +454,12 @@ def read_states(b, ip, password):
                 break
             if ptype & 0xF0 == 0x30:
                 n = struct.unpack("!H", body[:2])[0]
-                m = re.match(r"^\$SYS/maqiatto/bridge/b(\d+)/state$", body[2:2 + n].decode("utf-8", "replace"))
+                topic, payload = body[2:2 + n].decode("utf-8", "replace"), body[2 + n:].decode("utf-8", "replace")
+                m = re.match(r"^\$SYS/maqiatto/bridge/b(\d+)/state$", topic)
                 if m:
-                    states[int(m.group(1))] = body[2 + n:].decode("utf-8", "replace")
+                    states[int(m.group(1))] = payload
+                elif topic == "$SYS/broker/clients/connected" and payload.strip().isdigit():
+                    states["clients"] = int(payload)
         sock.sendall(b"\xe0\x00")
         return states
     finally:
@@ -499,16 +504,22 @@ def bridge_errors(name):
 
 
 def bridge_updates(b, ip):
-    """SQL that records each bridge's state and reason when they changed."""
-    if b["state"] != "active" or not b["bridges"]:
+    """SQL that records the connected clients, and each bridge's state and reason when they changed."""
+    if b["state"] != "active":
         return []
     d = os.path.join(BASE, str(b["id"]))
     try:
         states = read_states(b, ip, status_login(d)["password"])
     except (OSError, RuntimeError, ConnectionError, ValueError):
         return []   # the broker is starting or restarting: try again next minute
-    errors = bridge_errors(f"mqc-{b['id']}")
     out = []
+    if "clients" in states:
+        # Bridges are counted by mosquitto as clients: leave out the connected ones.
+        n = max(0, states["clients"] - sum(1 for k, v in states.items() if k != "clients" and v == "1"))
+        out.append(f"UPDATE brokers SET clients={n}, clients_at=UTC_TIMESTAMP() WHERE id={int(b['id'])};")
+    if not b["bridges"]:
+        return out
+    errors = bridge_errors(f"mqc-{b['id']}")
     for br in b["bridges"]:
         i = int(br["id"])
         if not valid_bridge(br):
@@ -553,6 +564,8 @@ def egress():
 
 def apply():
     global EGRESS_OK
+    EGRESS_OK = True
+    FRESH.clear()
     try:
         egress()
     except Exception as exc:  # without the filter, bridges are left out of every broker's config
@@ -603,6 +616,33 @@ def apply():
             log(f"mqc-{bid}: removed (no longer in the database; data kept in {BASE}/{bid})")
     if updates:
         sql(" ".join(updates))
+
+
+def apply_now(signal):
+    """maqiatto-brokers-now.service, started when the control service touches `signal` after a change.
+    Waits for a running apply (cron), then applies until no new signal came in meanwhile."""
+    import fcntl
+
+    def mtime():
+        try:
+            return os.stat(signal).st_mtime_ns
+        except OSError:
+            return 0
+    with open("/run/lock/maqiatto-brokers.lock", "a") as lock:
+        deadline = time.time() + 90
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() > deadline:
+                    return
+                time.sleep(0.2)
+        for _ in range(5):
+            seen = mtime()
+            apply()
+            if mtime() == seen:
+                return
 
 
 def backup(out):
@@ -692,5 +732,7 @@ if __name__ == "__main__":
         restore(int(sys.argv[i + 1]), sys.argv[i + 2])
     elif "--egress" in sys.argv:
         egress()
+    elif "--now" in sys.argv:
+        apply_now(sys.argv[sys.argv.index("--now") + 1])
     else:
         apply()

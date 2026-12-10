@@ -16,11 +16,26 @@ services:
       # on br5. Independence will become a dedicated server (docs/independence.md); until that is
       # automated it gets the same private broker as Privileges.
       TIER_TENANT: "4722388:free,4722389:dedicated,5176328:dedicated"
-      # Tiers whose new patrons get a private broker: tier:max connections per port:memory MB
-      PRIVATE_PLANS: "4722389:1000:96,5176328:1000:96"
+      # Tiers whose new patrons get a private broker: tier:max connections per port (0 = no limit):memory MB
+      # (Independence has no connection limit; the memory cap protects the shared host until its
+      # dedicated servers exist.)
+      PRIVATE_PLANS: "4722389:1000:96,5176328:0:128"
+      # API and broker limits per tier (0 = no limit; an unlimited token still stops at 1200
+      # requests a minute, config.API_SAFETY_PER_MIN). docs/api.md
+      PLAN_LIMITS: >-
+        {"4722389": {"api": true, "api_per_min": 60, "api_writes_per_min": 20, "restarts_per_day": 30,
+                     "tokens": 3, "logins": 20},
+         "5176328": {"api": true, "api_per_min": 0, "api_writes_per_min": 0, "restarts_per_day": 0,
+                     "tokens": 10, "logins": 0}}
+      API_BASE: https://api.maqiatto.com
+      # SES_SMTP_HOST/PORT/USER/PASS and MAIL_FROM (optional) come from secrets.env.
       # Tiers whose private brokers can have their own name (<name>.maqiatto.com, WSS on port 443)
       NAME_TIERS: "4722389,5176328"
       PRIVATE_PUBLIC_IP: "52.1.233.201"
+    volumes:
+      # The control service touches run/control/brokers after a change; the host applies at once
+      # (maqiatto-brokers-now.path). Nothing else of the host is visible here.
+      - ../run/control:/signal
     networks:
       maqiatto:
         aliases: [control]

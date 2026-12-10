@@ -8,7 +8,7 @@
 import logging
 import sys
 
-from . import patreon, service, store, web
+from . import mailer, patreon, service, store, web
 
 
 def main(argv):
@@ -18,7 +18,12 @@ def main(argv):
     patreon.seed_tokens()
     if cmd == "serve":
         service.start_background()
+        mailer.start()
         web.serve()
+    elif cmd == "mail-test" and len(argv) == 4:
+        # python -m control mail-test <kind> <to>: one sample mail, e.g. to success@simulator.amazonses.com
+        mailer.send_test(argv[2], argv[3])
+        print("sent")
     elif cmd == "sync":
         print("members synced:", service.full_sync())
     elif cmd == "register-webhook" and len(argv) == 3:

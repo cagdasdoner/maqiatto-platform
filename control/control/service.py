@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 
-from . import accounts, brokers, config, patreon, store
+from . import accounts, brokers, config, mailer, patreon, store
 
 log = logging.getLogger("sync")
 jobs = queue.Queue()
@@ -156,6 +156,13 @@ def sync_perks():
                 log.info("no-prefix perk removed for member %s", row["member_id"])
 
 
+def consider_mail(row):
+    try:
+        mailer.consider(row)
+    except Exception:
+        log.exception("mail check for member %s failed", row.get("member_id"))
+
+
 def new_page_token(member_id):
     token = secrets.token_urlsafe(32)
     store.execute("UPDATE pages SET token=%s WHERE member_id=%s", (token, member_id))
@@ -169,10 +176,13 @@ def full_sync():
     save_tiers(tier_objs)
     n = 0
     for m, included in patreon.members(camp["id"]):
-        save_member(m, included)
+        consider_mail(save_member(m, included))
         n += 1
     sync_perks()
     brokers.sync_plans()
+    # The audit log keeps 90 days, except bridge changes, which are kept for good: they record where a
+    # broker connected to, in case of an abuse report.
+    store.execute("DELETE FROM audit_log WHERE at < UTC_TIMESTAMP() - INTERVAL 90 DAY AND action NOT LIKE 'bridge.%%'")
     store.set_setting("last_sync", datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
     store.set_setting("last_sync_members", n)
     log.info("full sync: %d members", n)
@@ -183,7 +193,7 @@ def handle_event(event_id, event, member_id, payload):
     """Re-read the member from the API (authoritative); fall back to the webhook body if it is gone."""
     try:
         try:
-            save_member(*patreon.member(member_id))
+            consider_mail(save_member(*patreon.member(member_id)))
         except patreon.PatreonError as e:
             if e.status != 404:
                 raise

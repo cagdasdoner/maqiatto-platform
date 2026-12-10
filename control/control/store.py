@@ -111,6 +111,47 @@ SCHEMA = [
         state_at DATETIME NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         KEY (broker_id))""",
+    # Clients connected to a private broker, read by the host each minute ($SYS/broker/clients/connected).
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS clients INT NULL",
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS clients_at DATETIME NULL",
+    # The admin's API kill switch for one broker: its tokens are refused, and no new ones can be made.
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS api_off TINYINT NOT NULL DEFAULT 0",
+    # Patron API (docs/api.md): tokens are stored as SHA-256 only; scopes is a comma list.
+    """CREATE TABLE IF NOT EXISTS api_tokens (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        broker_id INT NOT NULL,
+        name VARCHAR(40) NOT NULL,
+        token_sha256 CHAR(64) NOT NULL UNIQUE,
+        scopes VARCHAR(100) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at DATETIME NULL,
+        last_used_at DATETIME NULL,
+        last_used_ip VARCHAR(45) NULL,
+        revoked_at DATETIME NULL,
+        KEY (broker_id))""",
+    # Every change to a private broker, from the page, the API or the admin. Kept 90 days.
+    """CREATE TABLE IF NOT EXISTS audit_log (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        broker_id INT NOT NULL,
+        at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        source VARCHAR(32) NOT NULL,
+        ip VARCHAR(45) NULL,
+        action VARCHAR(40) NOT NULL,
+        target VARCHAR(255) NULL,
+        result VARCHAR(255) NOT NULL DEFAULT 'ok',
+        KEY (broker_id, at))""",
+    # Mail (SES). One row per member and kind: baseline (existing member when mail started; nothing
+    # sent automatically), sent, test, failed or skipped.
+    """CREATE TABLE IF NOT EXISTS mail_log (
+        member_id VARCHAR(64) NOT NULL,
+        kind VARCHAR(32) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        detail VARCHAR(300) NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (member_id, kind))""",
+    """CREATE TABLE IF NOT EXISTS mail_optout (
+        member_id VARCHAR(64) PRIMARY KEY,
+        at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""",
 ]
 
 

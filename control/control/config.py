@@ -1,4 +1,5 @@
 """Settings for the MaQiaTTo control service, read from the environment (control/secrets.env)."""
+import json
 import os
 
 
@@ -95,6 +96,44 @@ def private_plans():
         if len(bits) == 3 and bits[1].isdigit() and bits[2].isdigit():
             out[bits[0]] = (int(bits[1]), int(bits[2]))
     return out
+
+
+def plan_limits(tier_id):
+    """API and broker limits of a tier, from PLAN_LIMITS (JSON {tier: {...}}); {} if the tier has none.
+    Keys: api (bool), api_per_min, api_writes_per_min, restarts_per_day, tokens, logins; 0 = no limit."""
+    try:
+        plans = json.loads(os.environ.get("PLAN_LIMITS", "") or "{}")
+    except ValueError:
+        return {}
+    return plans.get(str(tier_id), {}) if tier_id else {}
+
+
+# Patron API (docs/api.md). Requests reach the control service through Caddy's api.maqiatto.com site.
+API_BASE = os.environ.get("API_BASE", "https://api.maqiatto.com").rstrip("/")
+# A token without a per-minute limit (0) still stops at this, so one runaway script can't slow down
+# everyone's pages.
+API_SAFETY_PER_MIN = 1200
+# Kill switch for everyone: API_ENABLED=false answers every API request with 503 (the pages keep working).
+API_ENABLED = os.environ.get("API_ENABLED", "true").strip().lower() not in ("false", "0", "no", "off")
+
+# Sign in with Patreon: this exact URI is registered in the Patreon client's settings.
+OAUTH_REDIRECT = PUBLIC_BASE + "/patreon/oauth/callback"
+PATREON_PAGE = "https://www.patreon.com/maqiatto"
+
+# Mail through Amazon SES (SMTP, STARTTLS). Nothing is sent while SES_SMTP_HOST is empty.
+SES_SMTP_HOST = os.environ.get("SES_SMTP_HOST", "")
+SES_SMTP_PORT = int(os.environ.get("SES_SMTP_PORT", "587") or 587)
+MAIL_FROM = os.environ.get("MAIL_FROM", "MaQiaTTo <no-reply@maqiatto.com>")
+MAIL_REPLY_TO = os.environ.get("MAIL_REPLY_TO", "")
+
+
+def smtp_login():
+    return os.environ.get("SES_SMTP_USER", ""), os.environ.get("SES_SMTP_PASS", "")
+
+
+# The host watches this file (systemd path unit) and applies broker changes at once; cron still
+# applies them every minute if the signal is lost.
+SIGNAL_FILE = os.environ.get("SIGNAL_FILE", "/signal/brokers")
 
 
 def patreon_seed():
