@@ -56,6 +56,10 @@ Compose project `maqiatto-control`, reached through Caddy on br5.maqiatto.com:
   paid accounts are created only from patrons' private pages. maqiatto.com signup stays open.
 - `/patreon/login` → Patreon → `/patreon/oauth/callback` – **Sign in with Patreon** (below).
 - `/patreon/unsubscribe` – one-click unsubscribe from the invitation mails (below).
+- `/patreon/terms` – the Terms of Use, with the Acceptable Use rules and the privacy notice
+  (`control/control/terms.py`; change `UPDATED` with the text). `maqiatto.com/terms`, `br5.maqiatto.com/terms`
+  and `api.maqiatto.com/terms` redirect there (Caddy). Every control page links it in its footer, and so do
+  the mails, the broker and token forms, the bridge tick and the API reference.
 - `/patreon/admin` – admin overview: patrons, linked accounts, page links (copy and send via Patreon),
   private brokers (stop / start / delete, API off / on), mail, and the latest webhook events. HTTP Basic:
   `admin` / `ADMIN_PASSWORD` from `control/secrets.env`.

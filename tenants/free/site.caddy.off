@@ -1,6 +1,8 @@
 # Enabled by scripts/migrate-free-to-br5.sh (maqctl site-enable free).
 maqiatto.com, www.maqiatto.com {
 	encode gzip
+	# The Terms of Use live in the control service (control/control/terms.py).
+	redir /terms https://br5.maqiatto.com/patreon/terms 302
 	reverse_proxy free-web:8080
 }
 

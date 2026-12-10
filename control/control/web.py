@@ -20,7 +20,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import accounts, api, brokers, config, mailer, oauth, patreon, service, store
+from . import accounts, api, brokers, config, mailer, oauth, patreon, service, store, terms
 
 log = logging.getLogger("web")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -53,7 +53,7 @@ CSS = """
 font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:760px;margin:0 auto;padding:24px 16px 48px}main.wide{max-width:1200px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}
-.muted{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+.muted{color:var(--muted)}footer{margin:24px 0 8px;font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
 padding:18px;margin:16px 0}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 dt{color:var(--muted)}dd{margin:0;word-break:break-word}.ok{color:var(--ok)}.warn{color:var(--warn)}
 .bad{color:var(--bad)}label{display:block;margin:10px 0 4px;font-weight:600}
@@ -90,11 +90,14 @@ def date(d):
     return d.strftime("%d %b %Y") if d else ""
 
 
-def page_html(title, body, wide=False):
+def page_html(title, body, wide=False, index=False):
+    foot = (f"<footer class=muted><a href='{e(config.PUBLIC_BASE)}/patreon/terms'>Terms of Use</a> &middot; "
+            f"<a href='https://maqiatto.com'>maqiatto.com</a></footer>")
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
-            f"<meta name=robots content=noindex><title>{e(title)}</title><style>{CSS}</style></head>"
-            f"<body><main{' class=wide' if wide else ''}>{body}</main></body></html>")
+            + ("" if index else "<meta name=robots content=noindex>")
+            + f"<title>{e(title)}</title><style>{CSS}</style></head>"
+            f"<body><main{' class=wide' if wide else ''}>{body}{foot}</main></body></html>")
 
 
 def pledge_notice(p):
@@ -164,7 +167,8 @@ def create_broker_form(message, form, identity=False):
             f"minlength=8 maxlength=128 autocomplete=new-password>"
             + (name_input((form or {}).get("name"), "Your broker's own address (optional, you can set it later)")
                if identity else "") +
-            f"<button type=submit>Create my broker</button></form>")
+            f"<p class=muted>By creating a broker you accept the <a href='{e(config.PUBLIC_BASE)}/patreon/terms' "
+            f"target=_blank>Terms of Use</a>.</p><button type=submit>Create my broker</button></form>")
 
 
 def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=None):
@@ -404,7 +408,8 @@ def api_block(b, p, manage, new_token=None, error=""):
                    "<option value=30>in 30 days</option><option value=90 selected>in 90 days</option>"
                    "<option value=365>in a year</option><option value=0>never</option></select>"
                    "<p class=muted>A token works like a password for your broker. Keep it on your servers, never in "
-                   "a web page or an app others can download.</p>"
+                   "a web page or an app others can download. Using the API means accepting the "
+                   f"<a href='{e(config.PUBLIC_BASE)}/patreon/terms' target=_blank>Terms of Use</a>.</p>"
                    "<button type=submit>Make token</button></form></details>")
     out.append("</section>")
     return "".join(out)
@@ -595,6 +600,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.admin_ok() and self.send(200, self.admin_page(), scripts=True)
             if path == "/patreon/join":
                 return self.send(200, join_page())
+            if path == "/patreon/terms":
+                return self.send(200, page_html("MaQiaTTo Terms of Use", terms.body(config.PUBLIC_BASE, config.API_BASE),
+                                                index=True))
             if path == "/patreon/login":
                 state = secrets.token_urlsafe(24)
                 return self.send(302, "", extra={

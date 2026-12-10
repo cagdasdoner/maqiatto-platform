@@ -4,6 +4,7 @@ br5.maqiatto.com {
 	# Signup is closed here: accounts come from patrons' private pages (control service).
 	@signup path /signup /signup/ /register /register/
 	redir @signup /patreon/join 302
+	redir /terms /patreon/terms 302
 	# Control service (control/): patrons' private pages, Patreon webhook, admin overview.
 	@control path /p/* /patreon/*
 	handle @control {
@@ -21,6 +22,7 @@ br5.maqiatto.com {
 # plain HTTP is refused instead of redirected, so a token sent over it fails instead of working.
 api.maqiatto.com {
 	header Strict-Transport-Security "max-age=31536000"
+	redir /terms https://br5.maqiatto.com/patreon/terms 302
 	@api path / /v1/*
 	handle @api {
 		request_body {

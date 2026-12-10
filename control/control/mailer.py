@@ -224,7 +224,8 @@ def compose(kind, row, tiers):
                  "Questions? Reply to this mail or message us on Patreon."]
     else:
         raise MailError("unknown kind")
-    text = "\n\n".join(paras) + "\n\n-- \nMaQiaTTo, https://maqiatto.com\n"
+    text = ("\n\n".join(paras) + "\n\n-- \nMaQiaTTo, https://maqiatto.com\n"
+            f"Terms of Use: {config.PUBLIC_BASE}/patreon/terms\n")
     if unsub:
         text += f"You get this because you follow MaQiaTTo on Patreon. Unsubscribe: {unsub}\n"
     msg = email.message.EmailMessage()
@@ -252,7 +253,8 @@ def _html(paras, unsub):
         if items:
             block += "<ul>" + "".join(f"<li>{_links(h.escape(i))}</li>" for i in items) + "</ul>"
         out.append(block)
-    foot = "<p style='color:#777;font-size:12px'>MaQiaTTo, <a href='https://maqiatto.com'>maqiatto.com</a>"
+    foot = ("<p style='color:#777;font-size:12px'>MaQiaTTo, <a href='https://maqiatto.com'>maqiatto.com</a> &middot; "
+            f"<a href='{h.escape(config.PUBLIC_BASE)}/patreon/terms'>Terms of Use</a>")
     if unsub:
         foot += (f"<br>You get this because you follow MaQiaTTo on Patreon. "
                  f"<a href='{h.escape(unsub)}'>Unsubscribe</a>")
