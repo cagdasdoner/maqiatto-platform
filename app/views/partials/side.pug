@@ -1,7 +1,8 @@
 - var here = function (k) { return k === sideCurrent ? 'page' : undefined; };
 nav.side(aria-label='Dashboard')
-  a(href='/configure#overview', aria-current=here('overview')) Overview
-  a(href='/configure#topics') Topics
-  a(href='/configure#connection') Credentials
-  a(href='/configure#live') Web client
+  a(href='/configure#connection', data-pane='connection', aria-current=here('connection')) Connection
+  a(href='/configure#credentials', data-pane='credentials', aria-current=here('credentials')) Credentials
+  a(href='/configure#topics', data-pane='topics', aria-current=here('topics')) Topics
+  a(href='/configure#live', data-pane='live', aria-current=here('live')) Live messages
+  a(href='/webclient') Web client
   a(href='/account', aria-current=here('account')) Account

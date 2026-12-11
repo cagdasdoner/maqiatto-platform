@@ -1,0 +1,59 @@
+/* MaQiaTTo web client (/webclient). Uses site.css parts (card, field, btn, status, live/feed); only the
+   page's own layout lives here. */
+.wc [hidden]{display:none!important}
+.wc{display:grid;grid-template-columns:minmax(340px,420px) minmax(0,1fr);gap:20px;align-items:start}
+.wc-side{display:flex;flex-direction:column;gap:20px;min-width:0}
+.wc-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.wc-row>.field{min-width:0}
+.wc-row>.grow,.wc-row>span.grow{flex:1 1 140px}
+.wc-port{flex:0 0 96px}
+.wc-qos{flex:0 0 84px}
+.wc-qos select{width:100%}
+.wc-end{align-items:center}
+.wc-inline{display:flex;gap:8px;align-items:center}
+.wc-inline input{flex:1;min-width:0}
+.wc-inline select{width:auto;flex:none}
+#wc-sub{flex-wrap:wrap}
+#wc-sub input{flex:1 1 100%}
+#wc-sub select{flex:1 1 auto}
+#wc-sub .btn{flex:0 0 auto}
+.wc-check{display:flex;gap:10px;align-items:center;min-height:36px;font-size:15px}
+.wc-check input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent)}
+#wc-url{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;word-break:break-all;margin-top:-6px}
+.wc-more summary{cursor:pointer;font-weight:600;color:var(--accent);min-height:40px;display:flex;align-items:center}
+.wc-more>.stack{padding-top:6px}
+fieldset.wc-off,fieldset#wc-subbox,fieldset#wc-pubbox{border:0;margin:0;padding:0;min-width:0}
+fieldset.wc-off{opacity:.55}
+.status.off{background:var(--surface-2);color:var(--muted)}
+.count{color:var(--muted);font-size:14px}
+.wc-subs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wc-subs li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:10px}
+.wc-subname{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.wc-subname code{word-break:break-all}
+.wc-dot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(15,23,42,.25)}
+.wc-meta{color:var(--muted);font-size:13px}
+.empty[hidden]{display:none}
+
+/* messages: the dashboard's dark "live" panel */
+.wc-log{position:sticky;top:20px;min-width:0;max-height:calc(100vh - 40px)}
+.wc-count{color:var(--term-muted);font-size:13px}
+.wc-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wc-tools input[type=search]{flex:1 1 200px;width:auto;min-height:36px;padding:6px 10px;background:rgba(148,163,184,.08);
+  border:1px solid rgba(148,163,184,.35);border-radius:8px;color:var(--term-ink);font:inherit;font-size:14px}
+.wc-tools input[type=search]::placeholder{color:var(--term-muted)}
+.wc-tcheck{display:flex;gap:8px;align-items:center;min-height:36px;padding:0 6px;font-size:13px;font-weight:600;color:var(--term-ink)}
+.wc-tcheck input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.wc-empty{margin:0;color:var(--term-muted);font-size:14px}
+.wc-empty[hidden]{display:none}
+.wc-feed{max-height:none;min-height:240px;flex:1;overflow-y:auto}
+.wc-feed .pl{white-space:pre-wrap}
+.wc-feed .wc-block{flex-basis:100%}
+.wc-tag{padding:0 6px;border-radius:6px;background:rgba(148,163,184,.16);color:var(--term-muted);font-size:12px;line-height:1.6}
+.wc-feed li.wc-note{background:transparent;border:1px dashed rgba(148,163,184,.3)}
+.wc-feed li.wc-note .pl{color:var(--term-muted)}
+
+@media (max-width:900px){
+  .wc{grid-template-columns:1fr}
+  .wc-log{position:static;max-height:none}
+  .wc-feed{max-height:65vh}
+}

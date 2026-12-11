@@ -151,7 +151,7 @@ exports.postConfigureBroker = (req, res, next) => {
     if (errors) {
       console.log("Errors in ACL validation.");
       req.flash('errors', errors);
-      return res.redirect('/configure');
+      return res.redirect('/configure#topics');
     }
   
     WebUser.findById(req.user.id, (err, user) => {
@@ -160,7 +160,7 @@ exports.postConfigureBroker = (req, res, next) => {
       var problem = topicProblem(raw);
       if (problem) {
         req.flash('errors', { msg: problem });
-        return res.redirect('/configure');
+        return res.redirect('/configure#topics');
       }
       hasNoPrefixPerk(user.brokerUser)
       .then(function (perk) {
@@ -186,7 +186,7 @@ exports.postConfigureBroker = (req, res, next) => {
         }
       })
       .finally(function() {
-        res.redirect('/configure');
+        res.redirect('/configure#topics');
       });
 
     });
@@ -203,7 +203,7 @@ exports.postConfigurePassword = (req, res, next) => {
   if (errors) {
     console.log("Errors in user validation.");
     req.flash('errors', errors);
-    return res.redirect('/configure');
+    return res.redirect('/configure#credentials');
   }
 
   WebUser.findById(req.user.id, (err, user) => {
@@ -219,7 +219,7 @@ exports.postConfigurePassword = (req, res, next) => {
         req.flash('errors', { msg: 'Error: Password update was failed.' });
       })
       .finally(function() { 
-        res.redirect('/configure');
+        res.redirect('/configure#credentials');
       });
     });
   });
@@ -233,7 +233,7 @@ exports.postConfigureUser = (req, res, next) => {
   if (process.env.RUN_DEDICATED == "no") {
     console.log("Undesirable request on non-dedicated setup!");
     req.flash('errors', { msg: 'No can dosville baby doll' });
-    return res.redirect('/configure');
+    return res.redirect('/configure#credentials');
   }
   const errors = req.validationErrors();
   req.assert('username', 'Username must be at least 3 characters long').len(4);
@@ -241,7 +241,7 @@ exports.postConfigureUser = (req, res, next) => {
   if (errors) {
     console.log("Errors in user validation.");
     req.flash('errors', errors);
-    return res.redirect('/configure');
+    return res.redirect('/configure#credentials');
   }
 
   WebUser.findById(req.user.id, (err, user) => {
@@ -261,7 +261,7 @@ exports.postConfigureUser = (req, res, next) => {
               .catch(function (err) {
                 console.log(err.message);
                 req.flash('errors', { msg: 'Error: username update ACL was failed! E#14' });
-                return res.redirect('/configure');
+                return res.redirect('/configure#credentials');
               });
             });
             console.log("Broker username will be changed from " + user.brokerUser + " to: " + req.body.username);
@@ -270,7 +270,7 @@ exports.postConfigureUser = (req, res, next) => {
               console.log("User DB saved.");
               if (err) {
                 req.flash('errors', { msg: 'Something went wrong! E#13.' });
-                return res.redirect('/configure');
+                return res.redirect('/configure#credentials');
               }
             });
           } else {
@@ -280,23 +280,23 @@ exports.postConfigureUser = (req, res, next) => {
         .catch(function (err) {
           console.log(err.message);
           req.flash('errors', { msg: 'Error: username update was failed. E#12' });
-          return res.redirect('/configure');
+          return res.redirect('/configure#credentials');
         })
         .finally(function() {
           req.flash('success', { msg: 'Broker username was updated.' });
-          return res.redirect('/configure');
+          return res.redirect('/configure#credentials');
         });
       })
       .catch(function (err) {
         console.log(err.message);
         req.flash('errors', { msg: 'Error: Please select a different and detailed username and try again.' });
-        return res.redirect('/configure');
+        return res.redirect('/configure#credentials');
       });
     })
     .catch(function (err) {
       console.log(err.message);
       req.flash('errors', { msg: 'Error: username was not set. E#10' });
-      return res.redirect('/configure');
+      return res.redirect('/configure#credentials');
     });
   });
 };
@@ -310,7 +310,7 @@ exports.postDeleteTopic = (req, res, next) => {
   if (errors) {
     console.log("Errors in topic deletion.");
     req.flash('errors', errors);
-    return res.redirect('/configure');
+    return res.redirect('/configure#topics');
   }
   console.log("Topic deletion : " + req.body.topic);
   // Only the caller's own row: the same topic text can belong to several users.
@@ -325,12 +325,12 @@ exports.postDeleteTopic = (req, res, next) => {
       req.flash('errors', { msg: 'Topic was not deleted!' });
     })
     .finally(function() {
-      res.redirect('/configure');
+      res.redirect('/configure#topics');
     });
   })
   .catch(function (err) {
     req.flash('errors', { msg: 'Topic was not deleted!' });
-    res.redirect('/configure');
+    res.redirect('/configure#topics');
   });
 };
 

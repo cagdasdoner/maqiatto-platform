@@ -114,6 +114,15 @@ SCHEMA = [
     # Clients connected to a private broker, read by the host each minute ($SYS/broker/clients/connected).
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS clients INT NULL",
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS clients_at DATETIME NULL",
+    # The broker's other $SYS figures (JSON, see scripts/brokers.py SYS_STATS) and a day of samples a minute.
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS stats TEXT NULL",
+    """CREATE TABLE IF NOT EXISTS broker_stats (
+        broker_id INT NOT NULL,
+        at DATETIME NOT NULL,
+        clients INT NULL,
+        msg_in FLOAT NULL,
+        msg_out FLOAT NULL,
+        KEY (broker_id, at))""",
     # The admin's API kill switch for one broker: its tokens are refused, and no new ones can be made.
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS api_off TINYINT NOT NULL DEFAULT 0",
     # Patron API (docs/api.md): tokens are stored as SHA-256 only; scopes is a comma list.

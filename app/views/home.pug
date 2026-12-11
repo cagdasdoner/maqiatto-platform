@@ -97,7 +97,7 @@ block body
               ul
                 li The public broker on maqiatto.com
                 li Topics under your email prefix
-                li All four ports, TLS included
+                li MQTT and WebSocket ports
               if user
                 a.go(href='/configure') Open your dashboard
               else
@@ -109,6 +109,7 @@ block body
               ul
                 li Topics without the email prefix
                 li Wildcards + and # on the free broker
+                li TLS: MQTT over TLS and Secure WebSocket
               a.go(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon
             .plan.featured
               .head

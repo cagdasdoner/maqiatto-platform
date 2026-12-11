@@ -128,6 +128,7 @@ body.app .foot{max-width:1220px}
 .seg a{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:9px;font-weight:600;color:var(--muted);text-decoration:none}
 .seg a[aria-current]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(15,23,42,.15)}
 .stack{display:flex;flex-direction:column;gap:14px}
+.card .stack>.btn{align-self:flex-start}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label,.label{font-weight:600;font-size:14px}
 .field .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.field .row a{font-size:14px}
@@ -146,6 +147,8 @@ body.app .foot{max-width:1220px}
 .side a:hover{background:var(--surface-2);text-decoration:none}
 .side a[aria-current]{background:var(--accent-soft);color:var(--accent);font-weight:600}
 .shell>main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px}
+.pane{display:flex;flex-direction:column;gap:20px;min-width:0}
+.panes .pane{display:none}.panes .pane.on{display:flex}
 .pagehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .pagehead h1{margin:0;font-size:30px}.pagehead p{margin:4px 0 0;color:var(--muted)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px}
@@ -191,6 +194,9 @@ body.app .foot{max-width:1220px}
 .termbtn{min-height:36px;padding:4px 12px;border:1px solid rgba(148,163,184,.35);border-radius:8px;background:transparent;color:var(--term-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .termbtn[hidden]{display:none}
 .live form{display:flex;flex-wrap:wrap;gap:8px}
+.live form[hidden]{display:none}
+.live input[type=text]{flex:1 1 200px;width:auto;background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.35);color:var(--term-ink)}
+.testform input#testmsg{flex:2 1 240px}
 .live input[type=password]{flex:1 1 200px;width:auto;background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.35);color:var(--term-ink)}
 .live .termbtn.go{min-height:44px;padding:0 16px;background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .live p{margin:0;font-size:14px;color:var(--term-muted)}
@@ -215,6 +221,10 @@ body.app .foot{max-width:1220px}
 .steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;display:grid;place-items:center;font-family:'Space Grotesk',sans-serif}
 .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .shots img{border:1px solid var(--line);border-radius:10px;background:#fff}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.chart{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--accent)}
+.chart figcaption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:8px}
+.chart svg{display:block;width:100%;height:80px}
 .frame{width:100%;height:800px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .formcard{max-width:480px;width:100%;margin:0 auto}
 

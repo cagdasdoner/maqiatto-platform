@@ -33,18 +33,6 @@ block body
             label(for='name') Name
             input(type='text', name='name', id='name', value=user.profile.name, autocomplete='name')
           .field
-            span.label Gender
-            .radios
-              label
-                input(type='radio', checked=user.profile.gender=='male', name='gender', value='male')
-                | Male
-              label
-                input(type='radio', checked=user.profile.gender=='female', name='gender', value='female')
-                | Female
-              label
-                input(type='radio', checked=user.profile.gender=='other', name='gender', value='other')
-                | Other
-          .field
             label(for='location') Location
             input(type='text', name='location', id='location', value=user.profile.location)
           .field

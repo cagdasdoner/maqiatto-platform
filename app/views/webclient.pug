@@ -1,0 +1,142 @@
+extends layout
+
+block vars
+  - var pageClass = 'wide'
+
+block head
+  link(rel='stylesheet', href='/css/webclient.css?v=' + assetVersion)
+
+block content
+  .pagehead
+    div
+      h1 Web client
+      p Connect to an MQTT broker from your browser: subscribe, publish and watch the messages arrive.
+    span#wc-state.status.off(role='status') Not connected
+
+  .wc
+    .wc-side
+      section.card
+        h2 Connection
+        form#wc-connect.stack(data-ws=broker.wsPort, data-wss=broker.wssPort, autocomplete='off')
+          .wc-row
+            .field.grow
+              label(for='wc-host') Broker host
+              input#wc-host(type='text', value=broker.host, required, spellcheck='false')
+            .field.wc-port
+              label(for='wc-port') Port
+              input#wc-port(type='text', inputmode='numeric', pattern='[0-9]{1,5}', value=broker.wssPort, required)
+          label.wc-check
+            input#wc-secure(type='checkbox', checked)
+            span Secure WebSocket (TLS)
+          p#wc-url.hint
+          p#wc-mixed.msg.bad(hidden) Browsers block plain WebSocket on https pages. Turn TLS on, or open #[a(href='http://' + broker.host + '/webclient') this page over http].
+          .wc-row
+            .field.grow
+              label(for='wc-user') Username
+              input#wc-user(type='text', value=mqttUser || '', spellcheck='false', autocomplete='username')
+            .field.grow
+              label(for='wc-pass') Password
+              input#wc-pass(type='password', autocomplete='current-password')
+          details.wc-more
+            summary More options
+            .stack
+              .field
+                label(for='wc-cid') Client id
+                .wc-inline
+                  input#wc-cid(type='text', spellcheck='false', maxlength='64')
+                  button#wc-newcid.btn.secondary.sm(type='button') New
+              .wc-row
+                .field.grow
+                  label(for='wc-keep') Keepalive (seconds)
+                  input#wc-keep(type='text', inputmode='numeric', pattern='[0-9]{1,5}', value='60')
+                .field.grow
+                  label(for='wc-path') WebSocket path
+                  input#wc-path(type='text', value='/mqtt', spellcheck='false')
+              label.wc-check
+                input#wc-clean(type='checkbox', checked)
+                span Clean session
+              .field
+                label(for='wc-wtopic') Last will topic (optional)
+                input#wc-wtopic(type='text', spellcheck='false', placeholder=(dedicated ? 'devices/browser/status' : (mqttUser ? mqttUser + '/status' : 'username/status')))
+              .wc-row
+                .field.grow
+                  label(for='wc-wmsg') Last will message
+                  input#wc-wmsg(type='text', value='offline')
+                .field.wc-qos
+                  label(for='wc-wqos') QoS
+                  select#wc-wqos
+                    option 0
+                    option 1
+                    option 2
+              label.wc-check
+                input#wc-wret(type='checkbox')
+                span Retain the last will
+          .actions
+            button#wc-go.btn(type='submit') Connect
+            button#wc-stop.btn.secondary(type='button', hidden) Disconnect
+          if !dedicated
+            p.hint On maqiatto.com, log in with your MQTT username and MQTT password from your #[a(href='/configure') dashboard].
+
+      section.card
+        .between
+          h2 Subscriptions
+          span#wc-subcount.count
+        fieldset#wc-subbox.wc-off(disabled)
+          form#wc-sub.wc-inline
+            label.sr(for='wc-subtopic') Topic to subscribe to
+            input#wc-subtopic(type='text', required, spellcheck='false', value=(!dedicated && mqttUser ? mqttUser + '/' : ''), placeholder=(dedicated ? 'home/#' : 'username/home/#'))
+            label.sr(for='wc-subqos') QoS
+            select#wc-subqos(title='QoS')
+              option(value='0') QoS 0
+              option(value='1') QoS 1
+              option(value='2') QoS 2
+            button.btn(type='submit') Subscribe
+        if !dedicated
+          p.hint On maqiatto.com every topic starts with your username, for example #[code= (mqttUser || 'username') + '/home/#']. + and # match one or all remaining levels.
+        ul#wc-subs.wc-subs
+        p#wc-nosubs.empty No subscriptions yet.
+
+      section.card
+        h2 Publish
+        fieldset#wc-pubbox.wc-off(disabled)
+          form#wc-pub.stack
+            .field
+              label(for='wc-ptopic') Topic
+              input#wc-ptopic(type='text', required, spellcheck='false', list='wc-recent', value=(!dedicated && mqttUser ? mqttUser + '/' : ''), placeholder=(dedicated ? 'home/kitchen/light' : 'username/home/kitchen/light'))
+              datalist#wc-recent
+            .field
+              label(for='wc-payload') Message
+              textarea#wc-payload(rows='4', spellcheck='false', placeholder='{"on": true}')
+            .wc-row.wc-end
+              .field.wc-qos
+                label(for='wc-pqos') QoS
+                select#wc-pqos
+                  option 0
+                  option 1
+                  option 2
+              label.wc-check
+                input#wc-pret(type='checkbox')
+                span Retain
+              span.grow
+              button.btn(type='submit') Publish
+        p#wc-pubhint.hint Connect first to subscribe and publish.
+
+    section.live.wc-log(aria-label='Messages')
+      .between
+        h2 Messages
+        span#wc-count.wc-count 0 messages
+      .wc-tools
+        label.sr(for='wc-filter') Filter messages
+        input#wc-filter(type='search', placeholder='Filter by topic or text', spellcheck='false')
+        label.wc-tcheck
+          input#wc-pretty(type='checkbox')
+          span Pretty JSON
+        button#wc-pause.termbtn(type='button') Pause
+        button#wc-clear.termbtn(type='button') Clear
+        button#wc-save.termbtn(type='button') Download
+      p#wc-empty.wc-empty Messages on your subscriptions appear here, newest first.
+      ol#wc-feed.feed.wc-feed(aria-live='polite')
+
+block scripts
+  script(src='/webclient/libs/mqttws31.min.js')
+  script(src='/js/webclient.js?v=' + assetVersion)

@@ -60,6 +60,10 @@ TOPIC_TEXT_RE = re.compile(r"^[^\s\"\x00-\x1f\x7f]{1,200}$")
 PEM_RE = re.compile(r"^-----BEGIN [A-Z ]+-----[A-Za-z0-9+/=\s-]+-----END [A-Z ]+-----\s*$")
 STATUS_USER = "maqiatto!status"   # '!' is not allowed in patrons' logins, so it can't clash with one
 STATE_TOPIC = "$SYS/maqiatto/bridge/b{}/state"
+# More of the broker's own $SYS figures, for the patron page's Activity card: $SYS/broker/<topic> -> key.
+SYS_STATS = {"load/messages/received/1min": "msg_in", "load/messages/sent/1min": "msg_out",
+             "load/bytes/received/1min": "bytes_in", "load/bytes/sent/1min": "bytes_out",
+             "subscriptions/count": "subscriptions", "retained messages/count": "retained", "uptime": "uptime"}
 EGRESS_CHAIN = "MAQIATTO-BROKERS"
 EGRESS_V4 = [["-d", "127.0.0.53/32", "-p", "udp", "--dport", "53", "-j", "RETURN"],   # DNS (systemd-resolved)
              ["-d", "127.0.0.53/32", "-p", "tcp", "--dport", "53", "-j", "RETURN"]] + [
@@ -444,7 +448,8 @@ def read_states(b, ip, password):
         if ptype != 0x20 or body[1] != 0:
             raise RuntimeError("status login refused")
         sock.sendall(_mqtt_packet(0x82, struct.pack("!H", 1) + _mqtt_str("$SYS/maqiatto/bridge/+/state") + b"\x00"
-                                  + _mqtt_str("$SYS/broker/clients/connected") + b"\x00"))
+                                  + _mqtt_str("$SYS/broker/clients/connected") + b"\x00"
+                                  + b"".join(_mqtt_str("$SYS/broker/" + t) + b"\x00" for t in SYS_STATS)))
         sock.settimeout(0.5)   # the retained states arrive right after SUBACK
         states = {}
         while True:
@@ -460,6 +465,8 @@ def read_states(b, ip, password):
                     states[int(m.group(1))] = payload
                 elif topic == "$SYS/broker/clients/connected" and payload.strip().isdigit():
                     states["clients"] = int(payload)
+                elif topic[12:] in SYS_STATS:
+                    states.setdefault("sys", {})[SYS_STATS[topic[12:]]] = payload.strip()[:40]
         sock.sendall(b"\xe0\x00")
         return states
     finally:
@@ -516,7 +523,16 @@ def bridge_updates(b, ip):
     if "clients" in states:
         # Bridges are counted by mosquitto as clients: leave out the connected ones.
         n = max(0, states["clients"] - sum(1 for k, v in states.items() if k != "clients" and v == "1"))
-        out.append(f"UPDATE brokers SET clients={n}, clients_at=UTC_TIMESTAMP() WHERE id={int(b['id'])};")
+        figures = {k: v for k, v in states.get("sys", {}).items() if re.fullmatch(r"[0-9.]+( seconds)?", v)}
+        figures = {k: float(v.split()[0]) for k, v in figures.items()}
+        figures["clients"] = n
+        out.append(f"UPDATE brokers SET clients={n}, clients_at=UTC_TIMESTAMP(), stats={sq(json.dumps(figures))} "
+                   f"WHERE id={int(b['id'])};")
+        # One sample a minute, kept a day, for the Activity charts.
+        mi, mo = (figures.get(k) for k in ("msg_in", "msg_out"))
+        out.append(f"INSERT INTO broker_stats (broker_id, at, clients, msg_in, msg_out) VALUES ({int(b['id'])}, "
+                   f"UTC_TIMESTAMP(), {n}, {'NULL' if mi is None else mi}, {'NULL' if mo is None else mo}); "
+                   f"DELETE FROM broker_stats WHERE broker_id={int(b['id'])} AND at < UTC_TIMESTAMP() - INTERVAL 1 DAY;")
     if not b["bridges"]:
         return out
     errors = bridge_errors(f"mqc-{b['id']}")

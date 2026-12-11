@@ -60,29 +60,75 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 });
 
+// Dashboard panes: Connection, Credentials, Topics, Live messages. One shows at a time, chosen by the
+// address's #name (links and the browser's back button work); without JavaScript all of them show.
+document.addEventListener('DOMContentLoaded', function () {
+  var host = document.querySelector('.panes-host');
+  if (!host) { return; }
+  var panes = host.querySelectorAll('.pane'), links = document.querySelectorAll('.side [data-pane]');
+  var show = function () {
+    var want = (location.hash || '').slice(1), found = false;
+    panes.forEach(function (p) { if (p.id === want) { found = true; } });
+    if (!found) { want = panes[0].id; }
+    panes.forEach(function (p) { p.classList.toggle('on', p.id === want); });
+    links.forEach(function (a) {
+      if (a.getAttribute('data-pane') === want) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
+    });
+    document.dispatchEvent(new CustomEvent('pane', { detail: want }));
+  };
+  host.classList.add('panes');
+  window.addEventListener('hashchange', function () { show(); window.scrollTo(0, 0); });
+  show();
+});
+
 // Live messages on the dashboard: the browser connects over Secure WebSocket with the user's
 // MQTT password, which is only used for this connection and never stored or sent to the website.
+// Leaving the pane, hiding the tab's page or leaving the page closes the connection.
 document.addEventListener('DOMContentLoaded', function () {
-  var box = document.getElementById('live');
+  var box = document.querySelector('[data-live]');
   if (!box || !window.Paho) { return; }
-  var form = box.querySelector('form'), feed = box.querySelector('.feed'), state = box.querySelector('[data-state]');
-  var pause = box.querySelector('[data-pause]'), stop = box.querySelector('[data-stop]');
+  var form = box.querySelector('[data-connect]'), test = box.querySelector('[data-test]');
+  var feed = box.querySelector('.feed'), state = box.querySelector('[data-state]');
+  var pause = box.querySelector('[data-pause]'), stop = box.querySelector('[data-stop]'), clear = box.querySelector('[data-clear]');
   var topics = JSON.parse(box.getAttribute('data-topics') || '[]');
-  var client = null, paused = false;
+  var client = null, paused = false, waiting = null;
   var say = function (text) { state.textContent = text; };
   var two = function (n) { return (n < 10 ? '0' : '') + n; };
+  var connected = function (on) {
+    form.hidden = on; test.hidden = !on; pause.hidden = !on; stop.hidden = !on; clear.hidden = !on;
+  };
+  // A topic to send the test to: the first one, with its wildcards filled in.
+  var testTopic = function () {
+    var t = topics[0] || '';
+    return t.replace(/(^|\/)#$/, '$1test').replace(/(^|\/)\+(?=\/|$)/g, '$1test');
+  };
+  var close = function (text) {
+    if (waiting) { clearTimeout(waiting); waiting = null; }
+    if (client) {
+      var c = client; client = null;
+      try { if (c.isConnected()) { c.disconnect(); } } catch (e) {}
+      if (text) { say(text); }
+    }
+    connected(false);
+  };
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var pw = form.querySelector('input[type=password]');
-    if (!topics.length) { say('Add a topic first.'); return; }
+    if (!topics.length) { say('Add a topic first (Topics).'); return; }
+    close();
     say('Connecting…');
-    client = new Paho.MQTT.Client(box.getAttribute('data-host'), Number(box.getAttribute('data-port')), '/mqtt',
+    var c = new Paho.MQTT.Client(box.getAttribute('data-host'), Number(box.getAttribute('data-port')), '/mqtt',
       'web-' + Math.random().toString(36).slice(2, 10));
-    client.onConnectionLost = function (r) {
-      if (r.errorCode !== 0) { say('Disconnected: ' + r.errorMessage); }
-      form.hidden = false; pause.hidden = true; stop.hidden = true;
+    client = c;
+    c.onConnectionLost = function (r) {
+      if (client !== c) { return; }
+      client = null; connected(false);
+      say(r.errorCode !== 0 ? 'Disconnected: ' + r.errorMessage : 'Disconnected.');
     };
-    client.onMessageArrived = function (m) {
+    c.onMessageArrived = function (m) {
+      if (waiting && m.destinationName === test.querySelector('#testtopic').value) {
+        clearTimeout(waiting); waiting = null; say('Test message received: publishing and subscribing work.');
+      }
       if (paused) { return; }
       var d = new Date(), li = document.createElement('li');
       var parts = [[two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()), 'tm'],
@@ -91,16 +137,40 @@ document.addEventListener('DOMContentLoaded', function () {
       feed.insertBefore(li, feed.firstChild);
       while (feed.children.length > 50) { feed.removeChild(feed.lastChild); }
     };
-    client.connect({
+    c.connect({
       useSSL: true, userName: box.getAttribute('data-user'), password: pw.value, timeout: 10,
       onSuccess: function () {
-        topics.forEach(function (t) { client.subscribe(t); });
-        pw.value = ''; form.hidden = true; pause.hidden = false; stop.hidden = false;
-        say('Subscribed to ' + topics.join(', '));
+        if (client !== c) { try { c.disconnect(); } catch (e) {} return; }
+        topics.forEach(function (t) { c.subscribe(t); });
+        pw.value = ''; connected(true);
+        var tt = test.querySelector('#testtopic');
+        if (!tt.value) { tt.value = testTopic(); }
+        say('Subscribed to ' + topics.join(', ') + '. Send a test message to check.');
       },
-      onFailure: function (r) { say('Could not connect: ' + (r.errorMessage || 'check your MQTT password')); }
+      onFailure: function (r) {
+        if (client === c) { client = null; }
+        say('Could not connect: ' + (r.errorMessage || 'check your MQTT password'));
+      }
     });
   });
+  test.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (!client) { return; }
+    var topic = test.querySelector('#testtopic').value.trim(), text = test.querySelector('#testmsg').value;
+    if (!topic || /[+#]/.test(topic)) { say('Give a topic without + or # to send to.'); return; }
+    var m = new Paho.MQTT.Message(text || 'test');
+    m.destinationName = topic;
+    try { client.send(m); } catch (e) { say('Not sent: ' + e.message); return; }
+    say('Test message sent to ' + topic + '. Waiting for it to arrive…');
+    if (waiting) { clearTimeout(waiting); }
+    waiting = setTimeout(function () {
+      waiting = null;
+      say('The test message did not come back within 5 seconds. Is ' + topic + ' one of your topics, and does a subscription match it?');
+    }, 5000);
+  });
   pause.addEventListener('click', function () { paused = !paused; pause.textContent = paused ? 'Resume' : 'Pause'; });
-  stop.addEventListener('click', function () { if (client) { client.disconnect(); } say('Disconnected.'); form.hidden = false; pause.hidden = true; stop.hidden = true; });
+  clear.addEventListener('click', function () { while (feed.firstChild) { feed.removeChild(feed.firstChild); } });
+  stop.addEventListener('click', function () { close('Disconnected.'); });
+  document.addEventListener('pane', function (ev) { if (ev.detail !== 'live' && client) { close('Disconnected when you left Live messages.'); } });
+  window.addEventListener('pagehide', function () { close(); });
 });

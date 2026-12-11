@@ -4,7 +4,7 @@ block vars
   - var bodyClass = 'app'
   - var footRuled = true
   - var footLinks = 'short'
-  - var sideCurrent = 'overview'
+  - var sideCurrent = 'connection'
 
 block header
   include partials/appheader
@@ -12,73 +12,97 @@ block header
 block body
   .shell
     include partials/side
-    main#overview
-      .pagehead
-        h1 Overview
-        if brokerUp
-          span.status Broker up
-        else
-          span.status.bad Broker under maintenance
+    main.panes-host
       include partials/flash
 
-      section#connection.card
-        h2 Connection
-        .tiles
-          .tile
-            .k Host
-            code= broker.host
-          if dedicated
+      section#connection.pane
+        .pagehead
+          div
+            h1 Connection
+            p Where your devices connect, on all four ports.
+          if brokerUp
+            span.status Broker up
+          else
+            span.status.bad Broker under maintenance
+        section.card
+          .tiles
+            .tile.split
+              div
+                .k Host
+                code= broker.host
+              button.btn.secondary.xs(type='button', data-copy=broker.host, aria-label='Copy host') Copy
             .tile.split
               div
                 .k Username
                 code= username
-              button.btn.secondary.sm(type='button', data-reveal='userform') Change
-          else
+              button.btn.secondary.xs(type='button', data-copy=username, aria-label='Copy username') Copy
+            .tile.split
+              div
+                .k Password
+                span Set when you signed up
+              a.btn.secondary.xs(href='#credentials', data-go='credentials') Change
+          .tablebox
+            table.t(style='min-width:520px')
+              thead
+                tr
+                  th(scope='col', style='width:30%') Protocol
+                  th(scope='col', style='width:12%') Port
+                  th(scope='col', style='width:44%') Address
+                  th(scope='col', style='width:14%')
+                    span.sr Copy
+              tbody
+                each row in [['MQTT', 'mqtt', broker.tcpPort], ['MQTT over TLS', 'mqtts', broker.tlsPort], ['WebSocket', 'ws', broker.wsPort], ['Secure WebSocket', 'wss', broker.wssPort]]
+                  - var url = row[1] + '://' + broker.host + ':' + row[2]
+                  tr
+                    th(scope='row')= row[0]
+                    td: code= row[2]
+                    td: code= url
+                    td.end
+                      button.btn.secondary.xs(type='button', data-copy=url, aria-label='Copy ' + url) Copy
+          p.hint TLS ports use a Let's Encrypt certificate: your system's CA store works as it is. #[a(href='/connect') Connection guide]
+
+      section#credentials.pane
+        .pagehead
+          div
+            h1 Credentials
+            p The username and password your devices connect with.
+        section.card
+          .tiles
+            .tile.split
+              div
+                .k MQTT username
+                code= username
+              button.btn.secondary.xs(type='button', data-copy=username, aria-label='Copy username') Copy
             .tile
-              .k Username
-              code= username
-          .tile.split
-            div
-              .k Password
+              .k MQTT password
               span Set when you signed up
-            button.btn.secondary.sm(type='button', data-reveal='pwform') Change
+          p.hint These are separate from the email and password you log in to this website with (#[a(href='/account') Account]).
         if dedicated
-          form#userform.reveal(action='/configure/updateUser', method='POST')
+          section.card
+            h2 Change username
+            form.stack(action='/configure/updateUser', method='POST')
+              input(type='hidden', name='_csrf', value=_csrf)
+              .field
+                label(for='username') New MQTT username
+                input(type='text', value=username, name='username', id='username', autocomplete='off', spellcheck='false')
+              button.btn(type='submit') Change username
+            p.hint Your devices need the new username afterwards.
+        section.card
+          h2 Change password
+          form.stack(action='/configure/updatePassword', method='POST')
             input(type='hidden', name='_csrf', value=_csrf)
             .field
-              label(for='username') New MQTT username
-              input(type='text', value=username, name='username', id='username', autocomplete='off', spellcheck='false')
-            button.btn(type='submit') Change username
-        form#pwform.reveal(action='/configure/updatePassword', method='POST')
-          input(type='hidden', name='_csrf', value=_csrf)
-          .field
-            label(for='password') New MQTT password
-            input(type='password', name='password', id='password', autocomplete='new-password')
-          button.btn(type='submit') Change password
-          p.hint(style='flex-basis:100%') Your MQTT password is separate from the password you log in to this site with.
-        .tablebox
-          table.t(style='min-width:520px')
-            thead
-              tr
-                th(scope='col', style='width:30%') Protocol
-                th(scope='col', style='width:12%') Port
-                th(scope='col', style='width:44%') Address
-                th(scope='col', style='width:14%')
-                  span.sr Copy
-            tbody
-              each row in [['MQTT', 'mqtt', broker.tcpPort], ['MQTT over TLS', 'mqtts', broker.tlsPort], ['WebSocket', 'ws', broker.wsPort], ['Secure WebSocket', 'wss', broker.wssPort]]
-                - var url = row[1] + '://' + broker.host + ':' + row[2]
-                tr
-                  th(scope='row')= row[0]
-                  td: code= row[2]
-                  td: code= url
-                  td.end
-                    button.btn.secondary.xs(type='button', data-copy=url, aria-label='Copy ' + url) Copy
-        p.hint TLS ports use a Let's Encrypt certificate: your system's CA store works as it is. #[a(href='/connect') Connection guide]
+              label(for='password') New MQTT password
+              input(type='password', name='password', id='password', autocomplete='new-password', required)
+            button.btn(type='submit') Change password
+          p.hint Devices connected with the old password stay connected until they reconnect.
 
-      .cols
-        section#topics.card
-          h2 Topics
+      section#topics.pane
+        .pagehead
+          div
+            h1 Topics
+            p The topics your username can publish and subscribe to.
+        section.card
           if dedicated
             p.hint Every topic is yours, wildcards included.
             ul.rules
@@ -113,18 +137,30 @@ block body
           if !dedicated && !perk
             .upsell Drop the prefix and use wildcards #[code +] and #[code #] with #[b Supporters with Benefits], $3.30 a month. #[a(href='https://maqiatto.com/patreon/join') See tiers]
 
-        section#live.live(data-host=broker.host, data-port=broker.wssPort, data-user=username, data-topics=JSON.stringify((topics || []).map(function (a) { return a.topic; })))
+      section#live.pane
+        .pagehead
+          div
+            h1 Live messages
+            p Watch the messages on your topics, and send a test message.
+        section.live(data-live, data-host=broker.host, data-port=broker.wssPort, data-user=username, data-topics=JSON.stringify((topics || []).map(function (a) { return a.topic; })))
           .between
-            h2 Live messages
+            h2 Messages
             .actions(style='gap:8px')
               button.termbtn(type='button', data-pause, hidden) Pause
+              button.termbtn(type='button', data-clear, hidden) Clear
               button.termbtn(type='button', data-stop, hidden) Disconnect
-          code(data-state) Watch the messages on your topics, right here.
-          form
+          code(data-state) Connect to see the messages on your topics.
+          form(data-connect)
             label.sr(for='livepw') MQTT password
             input(type='password', id='livepw', placeholder='Your MQTT password', autocomplete='off', required)
             button.termbtn.go(type='submit') Connect
-          p Your browser connects to the broker over Secure WebSocket. The password goes only to the broker and isn't saved.
+          form.testform(data-test, hidden)
+            label.sr(for='testtopic') Test topic
+            input(type='text', id='testtopic', autocomplete='off', spellcheck='false', required)
+            label.sr(for='testmsg') Test message
+            input(type='text', id='testmsg', value='Hello from MaQiaTTo', autocomplete='off')
+            button.termbtn.go(type='submit') Send test message
+          p Your browser connects to the broker over Secure WebSocket. The password goes only to the broker and isn't saved. Leaving this pane or the page disconnects.
           ol.feed(aria-live='polite')
 
 block scripts

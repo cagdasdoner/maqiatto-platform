@@ -4,51 +4,99 @@ block vars
   - var pageClass = 'wide'
 
 block content
-  - var bytes = function (v) { var n = Number(v); if (!isFinite(n) || v === '' || v == null) return v; var u = ['B', 'KB', 'MB', 'GB', 'TB']; var i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
+  - var bytes = function (v) { var n = Number(v); if (v === '' || v == null || !isFinite(n)) return '-'; var u = ['B', 'KB', 'MB', 'GB', 'TB']; var i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
+  - var dur = function (s) { if (s == null || !isFinite(s)) return '-'; s = Math.floor(s); var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + ' days ' + h + ' h' : h ? h + ' h ' + m + ' min' : m + ' min'; };
+  - var rate = function (v) { return v == null ? '-' : (v < 10 ? v.toFixed(1) : Math.round(v)); };
+  - var r = result
   .pagehead
-    h1 Status
-    if result.stat == 'UP'
-      span.status(data-broker=result.stat) Broker up
+    div
+      h1 Status
+      p= (dedicated ? 'The broker on ' : 'The free public broker on ') + broker.host + ', live from the server.'
+    if r.stat == 'UP'
+      span.status(data-broker=r.stat) Broker up
     else
       span.status.bad Broker under maintenance
-  if result.stat == 'UP'
+  if r.stat != 'UP'
+    .msg.bad The broker is under maintenance. Please try again a little later.
+  else
     section.card
-      h2 Broker
+      .between
+        h2 Broker
+        span.count= r.version || ''
       .tiles
         .tile
-          .k Host
-          code= broker.host
+          .k Running for
+          b.big= dur(r.uptime)
         if showBrokerStats
           .tile
             .k Connected now
-            b= result.clis + ' clients'
+            b.big= (r.clis || '-') + ' clients'
+          .tile
+            .k Messages a minute
+            b.big= rate(r.msgIn) + ' in'
+            span.muted= ' · ' + rate(r.msgOut) + ' out'
+          .tile
+            .k Data a minute
+            b.big= bytes(r.bytesIn)
+            span.muted= ' in · ' + bytes(r.bytesOut) + ' out'
+          .tile
+            .k Subscriptions
+            b.big= r.subscriptions || '-'
+          .tile
+            .k Retained messages
+            b.big= r.retained || '-'
           .tile
             .k Sent since start
-            b= bytes(result.sent)
+            b.big= bytes(r.sent)
           .tile
             .k Received since start
-            b= bytes(result.recv)
+            b.big= bytes(r.recv)
+      if showBrokerStats
+        if r.charts.clients || r.charts.messages
+          .charts
+            each c in [['Connected clients', r.charts.clients], ['Messages a minute (in + out)', r.charts.messages]]
+              if c[1]
+                figure.chart
+                  figcaption
+                    span= c[0]
+                    span.muted= 'last ' + r.charts.hours + ' h, highest ' + Math.round(c[1].max)
+                  svg(viewBox='0 0 600 80', preserveAspectRatio='none', role='img', aria-label=c[0] + ' over the last ' + r.charts.hours + ' hours')
+                    path(d=c[1].d, fill='none', stroke='currentColor', stroke-width='2', vector-effect='non-scaling-stroke')
+        else
+          p.hint Charts of clients and messages appear here after a few minutes (the website keeps the last 24 hours).
+    section.card
+      h2 Ports
       .tablebox
-        table.t
+        table.t(style='min-width:520px')
           thead
             tr
-              th(scope='col', style='width:40%') Protocol
-              th(scope='col') Port
+              th(scope='col', style='width:30%') Protocol
+              th(scope='col', style='width:14%') Port
+              th(scope='col') Address
           tbody
-            tr
-              th(scope='row') MQTT
-              td: code(data-tcp-port=broker.tcpPort)= broker.tcpPort
-            tr
-              th(scope='row') MQTT over TLS
-              td: code= broker.tlsPort
-            tr
-              th(scope='row') WebSocket
-              td: code= broker.wsPort
-            tr
-              th(scope='row') Secure WebSocket
-              td: code= broker.wssPort
-  else
-    .msg.bad The broker is under maintenance. Please try again a little later.
-  section.card
-    h2 Server
-    iframe.frame(src='/status', title='Server status', scrolling='no')
+            each row in [['MQTT', 'mqtt', broker.tcpPort], ['MQTT over TLS', 'mqtts', broker.tlsPort], ['WebSocket', 'ws', broker.wsPort], ['Secure WebSocket', 'wss', broker.wssPort]]
+              tr
+                th(scope='row')= row[0]
+                if row[1] == 'mqtt'
+                  td: code(data-tcp-port=row[2])= row[2]
+                else
+                  td: code= row[2]
+                td: code= row[1] + '://' + broker.host + ':' + row[2]
+    section.card
+      h2 Server
+      .tiles
+        .tile
+          .k Load (1, 5, 15 min)
+          b.big= r.host.load.join('  ')
+          span.muted= ' on ' + r.host.cpus + ' CPUs'
+        .tile
+          .k Memory in use
+          b.big= r.host.memUsed + '%'
+          span.muted= ' of ' + bytes(r.host.memTotal)
+        .tile
+          .k Server up for
+          b.big= dur(r.host.uptime)
+        .tile
+          .k Website up for
+          b.big= dur(r.site.uptime)
+      p.hint Private brokers of patrons have their own status on their patron page.

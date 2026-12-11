@@ -167,6 +167,9 @@ background:var(--warn-soft);color:var(--ink)}.agree input{margin-top:3px}
 form:has(input[name=b_agree]:not(:checked)) .saverow .btn{opacity:.45;cursor:not-allowed}
 form:has(input[name=b_agree]:not(:checked)) .saverow .on{display:none}
 form:has(input[name=b_agree]:not(:checked)) .saverow .off{display:inline}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.chart{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--accent)}
+.chart figcaption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:8px}.chart svg{display:block;width:100%;height:80px}
 .bridge{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .meta{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;font-size:14px}.chips>span{padding:4px 10px;border-radius:8px;background:var(--surface-2)}
@@ -433,9 +436,72 @@ def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=N
         port_card.append("<div class=upsell>Want your own address like <code>yourname." + e(config.NAME_DOMAIN)
                          + "</code>, with Secure WebSocket on port 443? It comes with the higher tier on Patreon.</div>")
     out.append("".join(port_card) + "</section>")
+    out.append(activity_block(b))
     out.append(logins_block(b, names, manage))
     out.append(bridges_block(b, manage, bridge_form_data))
     return "".join(out)
+
+
+def _spark(values, w=600, h=80):
+    pts = [v for v in values if v is not None]
+    if len(pts) < 2:
+        return None, 0
+    top = max(pts) or 1
+    step = w / (len(values) - 1)
+    d = "".join(f"{'L' if i else 'M'}{i * step:.1f} {h - 2 - (v or 0) / top * (h - 4):.1f}"
+                for i, v in enumerate(values))
+    return d, top
+
+
+def activity_block(b):
+    """The broker's own figures ($SYS, read by the host every minute) and a day of charts."""
+    try:
+        f = json.loads(b.get("stats") or "{}")
+    except ValueError:
+        f = {}
+    rows = store.query("SELECT clients, msg_in, msg_out FROM broker_stats WHERE broker_id=%s ORDER BY at", (b["id"],))
+    if not f and not rows:
+        return ""
+
+    def num(k, unit=""):
+        v = f.get(k)
+        if v is None:
+            return "<span class=muted>-</span>"
+        return f"{v:.1f}{unit}" if v < 10 and v != int(v) else f"{int(round(v))}{unit}"
+
+    def size(k):
+        v = f.get(k)
+        if v is None:
+            return "-"
+        for u in ("B", "KB", "MB", "GB"):
+            if v < 1000:
+                return f"{v:.0f} {u}" if u == "B" else f"{v:.1f} {u}"
+            v /= 1000
+        return f"{v:.1f} TB"
+    up = f.get("uptime")
+    up_text = ("-" if up is None else f"{int(up // 86400)} days {int(up % 86400 // 3600)} h" if up >= 86400
+               else f"{int(up // 3600)} h {int(up % 3600 // 60)} min")
+    out = ["<section class=card><div class=between><h2>Activity</h2><span class=count>updated every minute</span>"
+           "</div>",
+           tiles([("Messages a minute", f"<span class=big>{num('msg_in')} in</span> <small>{num('msg_out')} out</small>"),
+                  ("Data a minute", f"<span class=big>{size('bytes_in')}</span> <small>in, {size('bytes_out')} out"
+                                    f"</small>"),
+                  ("Subscriptions", f"<span class=big>{num('subscriptions')}</span> <small>{num('retained')} "
+                                    f"retained messages</small>"),
+                  ("Running for", f"<span class=big>{e(up_text)}</span>")])]
+    charts = []
+    hours = max(1, round(len(rows) / 60))
+    for label, values in (("Connected clients", [r["clients"] for r in rows]),
+                          ("Messages a minute (in + out)", [(r["msg_in"] or 0) + (r["msg_out"] or 0) for r in rows])):
+        d, top = _spark(values)
+        if d:
+            charts.append(f"<figure class=chart><figcaption><span>{e(label)}</span><span class=muted>last {hours} h, "
+                          f"highest {round(top)}</span></figcaption><svg viewBox='0 0 600 80' preserveAspectRatio=none "
+                          f"role=img aria-label='{e(label)} over the last {hours} hours'><path d='{d}' fill=none "
+                          f"stroke=currentColor stroke-width=2 vector-effect=non-scaling-stroke /></svg></figure>")
+    out.append(f"<div class=charts>{''.join(charts)}</div>" if charts else
+               "<p class=muted>Charts appear here after a few minutes.</p>")
+    return "".join(out) + "</section>"
 
 
 def logins_block(b, names, manage):
@@ -687,7 +753,8 @@ def info_page(title, body):
 
 # The tier cards of the welcome page (design screen 5); the same tiers and wording as maqiatto.com's plans.
 TIER_POINTS = {
-    "benefits": ["Topics without the email prefix on maqiatto.com", "Wildcards + and #"],
+    "benefits": ["Topics without the email prefix on maqiatto.com", "Wildcards + and #",
+                 "TLS: MQTT over TLS and Secure WebSocket"],
     "privileges": ["Your own private MQTT broker, only your logins", "Your address &lt;name&gt;.maqiatto.com, Secure "
                    "WebSocket on 443", "Bridges to AWS IoT, HiveMQ Cloud, your servers", "HTTP API and nightly backups"],
     "independence": ["Everything in Privileges", "No limits on connections or API use",
