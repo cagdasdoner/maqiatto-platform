@@ -28,8 +28,8 @@ br5.maqiatto.com {
 api.maqiatto.com {
 	header Strict-Transport-Security "max-age=31536000"
 	redir /terms https://maqiatto.com/patreon/terms 302
-	# The reference page uses the website's fonts (same origin keeps the CSP at font-src 'self').
-	@fonts path /fonts/*
+	# The reference page uses the website's fonts and favicon (same origin keeps the CSP at font-src 'self').
+	@fonts path /fonts/* /favicon.svg /favicon.png
 	handle @fonts {
 		reverse_proxy free-web:8080
 	}

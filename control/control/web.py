@@ -240,10 +240,7 @@ def date(d):
     return d.strftime("%d %b %Y") if d else ""
 
 
-LOGO = ("<svg width=32 height=32 viewBox='0 0 32 32' aria-hidden=true><rect width=32 height=32 rx=9 "
-        "style='fill:var(--accent)'/><path d='M10.5 21.5a7.5 7.5 0 0 1 11 0M7 17.6a12.5 12.5 0 0 1 18 0' "
-        "style='stroke:var(--on-accent);fill:none' stroke-width=2.2 stroke-linecap=round /><circle cx=16 cy=24.6 "
-        "r=2.1 style='fill:var(--on-accent)'/></svg>")
+LOGO = "<svg width='32' height='32' viewBox='1.5 0 28 28' aria-hidden='true'><path d='M7 16.5h15v4.5a6.5 6.5 0 0 1-6.5 6.5h-2A6.5 6.5 0 0 1 7 21z' style='fill:var(--brew)'/><path d='M22 18h1.6a2.9 2.9 0 0 1 0 5.8H22' style='fill:none;stroke:var(--brew)' stroke-width='2.2'/><path d='M14.5 14C14.5 10.5 8.5 10.5 8.5 7M14.5 14c-1.8-2.4 1.8-4.6 0-8.4M14.5 14C14.5 10.5 20.5 10.5 20.5 7' style='fill:none;stroke:var(--accent)' stroke-width='2' stroke-linecap='round'/><circle cx='8.5' cy='5' r='2.1' style='fill:var(--accent)'/><circle cx='14.5' cy='3.6' r='2.1' style='fill:var(--accent)'/><circle cx='20.5' cy='5' r='2.1' style='fill:var(--accent)'/></svg>"  # Rising steam: same mark as app/views/partials/logo.pug
 THEME_BTN = ("<button type=button class=themebtn data-theme-toggle aria-label='Switch theme'>"
              "<svg class=sun width=18 height=18 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2 "
              "stroke-linecap=round aria-hidden=true><circle cx=12 cy=12 r=4 /><path d='M12 2v2M12 20v2M4.9 4.9l1.4 "
@@ -271,7 +268,7 @@ def page_html(title, body, wide=False, index=False, main="narrow", head="", righ
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             + ("" if index else "<meta name=robots content=noindex>")
-            + f"<title>{e(title)}</title><script>{THEME_JS}</script><style>{CSS}</style></head>"
+            + f"<title>{e(title)}</title><link rel=icon type='image/svg+xml' href='/favicon.svg'><script>{THEME_JS}</script><style>{CSS}</style></head>"
             f"<body{' class=' + main if main in ('wide', 'wel') else ''}>{top}"
             f"<main{' class=' + main if main else ''}>{body}</main>{bottom}</body></html>")
 
@@ -871,7 +868,7 @@ class Handler(BaseHTTPRequestHandler):
         # Fonts come from the website (same site); the theme script is allowed by its hash. The admin page's
         # inline handlers need 'unsafe-inline' (a hash next to it would switch it off).
         script = "'unsafe-inline'" if scripts else THEME_HASH
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; "
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; "
                          f"script-src {script}; form-action 'self'; frame-ancestors 'none'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
