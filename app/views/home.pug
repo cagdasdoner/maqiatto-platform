@@ -92,7 +92,7 @@ block body
           p.band-sub Paid tiers run through Patreon. Your support pays for the servers.
           .plans
             .plan
-              h3 Free
+              h3 Free Wi-Fi
               p.price $0
               ul
                 li The public broker on maqiatto.com
@@ -103,7 +103,7 @@ block body
               else
                 a.go(href='/signup') Create a free account
             .plan
-              h3 Supporters with Benefits
+              h3 Espresso
               p.price $3.30
                 small  / month
               ul
@@ -113,7 +113,7 @@ block body
               a.go(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon
             .plan.featured
               .head
-                h3 Supporters with Privileges
+                h3 Caramel Macchiato
                 span.tag Own broker
               p.price $9.90
                 small  / month
@@ -121,14 +121,18 @@ block body
                 li Your own private MQTT broker
                 li Your address &lt;name&gt;.maqiatto.com, Secure WebSocket on 443
                 li Bridges to AWS IoT, HiveMQ Cloud or your servers
-                li HTTP API and nightly backups
+                li HTTP API for your scripts, nightly backups
               a.go.primary(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon
             .plan
-              h3 Supporters with Independence
-              p.price $12.90
+              .head
+                h3 Barista
+                span.tag.brew Own server
+              p.price $19.90
                 small  / month
               ul
-                li Everything in Privileges
-                li No limits on connections or API use
-                li A dedicated server of your own when it is ready
+                li Everything in Caramel Macchiato
+                li No limits on logins, connections or API use
+              p.hl
+                b A dedicated server of your own, in the location you choose
+                span Coming soon. Until then, a private broker with no limits.
               a.go(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon

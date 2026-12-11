@@ -200,6 +200,8 @@ flex-direction:column;gap:12px}
 .plan ul{margin:0;padding-left:18px;color:var(--muted);display:flex;flex-direction:column;gap:6px;flex:1}
 .plan .go{text-align:center;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);
 color:var(--ink);text-decoration:none;font-weight:600}
+.tag.brew{background:var(--brew-soft);color:var(--brew)}.plan .hl{margin:0;padding:12px 14px;border-radius:10px;
+background:var(--brew-soft);color:var(--brew);display:flex;flex-direction:column;gap:4px;font-size:14px}.plan .hl b{font-size:15px}
 .plan .go.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .plan .go:hover{text-decoration:none}
 .again{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;
@@ -753,9 +755,12 @@ TIER_POINTS = {
     "benefits": ["Topics without the email prefix on maqiatto.com", "Wildcards + and #",
                  "TLS: MQTT over TLS and Secure WebSocket"],
     "privileges": ["Your own private MQTT broker, only your logins", "Your address &lt;name&gt;.maqiatto.com, Secure "
-                   "WebSocket on 443", "Bridges to AWS IoT, HiveMQ Cloud, your servers", "HTTP API and nightly backups"],
-    "independence": ["Everything in Privileges", "No limits on connections or API use",
-                     "A dedicated server of your own when it is ready"]}
+                   "WebSocket on 443", "Bridges to AWS IoT, HiveMQ Cloud, your servers",
+                   "HTTP API for your scripts, nightly backups"],
+    "independence": ["Everything in the tier below", "No limits on logins, connections or API use"]}
+# Under the independence tier's points, highlighted.
+SERVER_HL = ("<p class=hl><b>A dedicated server of your own, in the location you choose</b>"
+             "<span>Coming soon. Until then, a private broker with no limits.</span></p>")
 
 
 def tier_cards():
@@ -769,11 +774,12 @@ def tier_cards():
             kind = "independence"
         else:
             kind = "privileges"
-        top = kind == "privileges"
+        top, ind = kind == "privileges", kind == "independence"
         cards.append(f"<div class='plan{' featured' if top else ''}'><div class=head><h3>{e(t['title'])}</h3>"
-                     + ("<span class=tag>Own broker</span>" if top else "") + "</div>"
+                     + ("<span class=tag>Own broker</span>" if top else "")
+                     + ("<span class='tag brew'>Own server</span>" if ind else "") + "</div>"
                      f"<p class=price>{e(money(t['amount_cents']))}<small> / month</small></p><ul>"
-                     + "".join(f"<li>{x}</li>" for x in TIER_POINTS[kind]) + "</ul>"
+                     + "".join(f"<li>{x}</li>" for x in TIER_POINTS[kind]) + "</ul>" + (SERVER_HL if ind else "") +
                      f"<a class='go{' primary' if top else ''}' href='{join}'>Join on Patreon</a></div>")
     return "<div class=plans>" + "".join(cards) + "</div>"
 
@@ -812,7 +818,7 @@ def signed_in_page(result):
 def join_page():
     # Tier names come from Patreon (synced), so renaming a tier there updates this page.
     titles = [t["title"] for i, t in sorted(service.tiers().items(), key=lambda x: x[1]["amount_cents"])
-              if i in config.private_plans()] or ["Supporters with Privileges"]
+              if i in config.private_plans()] or ["Caramel Macchiato"]
     return page_html("MaQiaTTo paid broker", (
         "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
         "<section class=card><p>Members of the " + " and ".join(f"<b>{e(t)}</b>" for t in titles) +

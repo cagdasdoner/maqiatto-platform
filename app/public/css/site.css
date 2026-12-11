@@ -107,6 +107,9 @@ body.app .top .in{max-width:1220px;gap:12px 20px}
 .plan .go{text-align:center;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;font-weight:600}
 .plan .go.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .plan .go:hover{text-decoration:none}
+.tag.brew{background:var(--brew-soft);color:var(--brew)}
+.plan .hl{margin:0;padding:12px 14px;border-radius:10px;background:var(--brew-soft);color:var(--brew);display:flex;flex-direction:column;gap:4px;font-size:14px}
+.plan .hl b{font-size:15px}
 
 /* footer */
 .foot{max-width:1160px;width:100%;margin:0 auto;padding:28px 24px 40px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted)}
