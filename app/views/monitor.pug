@@ -1,24 +1,44 @@
 extends layout
+
 block content
-  .page-header
-    h3 Broker Status
-    hr
-    div
-    if result.stat == 'UP' 
-      p Broker is       : #[strong #{result.stat}] 
-      if showBrokerStats
-        p Bytes Sent      : #[strong #{result.sent}] 
-        p Bytes Recv      : #[strong #{result.recv}] 
-        p Clients         : #[strong #{result.clis}]
-      p Host            : #[strong #{broker.host}]
-      p TCP Port        : #[strong #{broker.tcpPort}]
-      p Secure TCP Port : #[strong #{broker.tlsPort}]
-      p Websock Port    : #[strong #{broker.wsPort}]
-      p Secure Websock  : #[strong #{broker.wssPort}]
-    else 
-      p Broker is : #[strong under MAINTENANCE!]
-    hr
-    h3 Server Status
-    hr
-    iframe(width="100%" height="800" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" src="/status")
-    hr
+  - var bytes = function (v) { var n = Number(v); if (!isFinite(n) || v === '' || v == null) return v; var u = ['B', 'KB', 'MB', 'GB', 'TB']; var i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
+  .hero
+    h1 Broker status
+    if result.stat == 'UP'
+      span.badge.ok(data-broker=result.stat) Up
+    else
+      span.badge.bad Under maintenance
+  if result.stat == 'UP'
+    .stats
+      .stat.host
+        span Host
+        b: code= broker.host
+      .stat
+        span MQTT
+        b(data-tcp-port=broker.tcpPort)= broker.tcpPort
+      .stat
+        span MQTT over TLS
+        b= broker.tlsPort
+      .stat
+        span WebSocket
+        b= broker.wsPort
+      .stat
+        span Secure WebSocket
+        b= broker.wssPort
+    if showBrokerStats
+      h2 Right now
+      .stats
+        .stat
+          span Connected clients
+          b= result.clis
+        .stat
+          span Sent since start
+          b= bytes(result.sent)
+        .stat
+          span Received since start
+          b= bytes(result.recv)
+  else
+    p.note.bad The broker is under maintenance. Please try again a little later.
+  section.card
+    h2 Server status
+    iframe.frame(src='/status', title='Server status', scrolling='no')

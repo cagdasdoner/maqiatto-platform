@@ -1,30 +1,57 @@
 extends layout-ads
+
+block vars
+  - var pageClass = 'narrow'
+
 block content
-  .page-header
-    h3 Connect with your Devices
-    .div
-        p You can connect to MaQiaTTo Broker with below devices via provided sample codes.
-        li For Linux based devices (Raspberry, Beagle Bone, Ubuntu etc.) #[a( href='https://github.com/cagdasdoner/maqiatto/tree/master/linux-based' ) click here].
-        li For ESP32 with C SDK #[a( href='https://github.com/cagdasdoner/maqiatto/tree/master/esp32' ) click here].
-        li For ESP8266 with Arduino IDE #[a( href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_arduino' ) click here].
-        li For ESP8266 with Lua #[a( href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_lua' ) click here].
-        li For ESP8266 with MicroPython #[a( href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_micropython' ) click here].
-        hr
-    h3 Secure MQTT over SSL/TLS
-    .div
-        p MaQiaTTo now supports secure MQTT connection over TLS. Here some keynotes that you should know before proceed:
-        li Secure port is assigned as #[strong #{broker.tlsPort}] (MQTT over TLS) and #[strong #{broker.wssPort}] (secure Websocket).
-        li The broker uses a publicly trusted Let's Encrypt certificate for #[strong #{broker.host}], so no custom CA file is needed: use your platform's default CA store.
-        li TLS 1.2 or newer is required.
-        hr
-    h3 Connect with Mosquitto Command Line Pub/Sub Client
-    .div
-        p Mosquitto connectivity could be done via client tools for Windows/Linux platforms.
-        li Follow this #[a( href='./images/maqiattoconsole.png' target='_blank') this step by step guide] on your console to pub/sub with your broker.
-        li For secure MQTT connectivity over TLS, use the system CA store (e.g. #[strong "--capath /etc/ssl/certs"]) and change port number to #{broker.tlsPort} with #[strong "-p #{broker.tlsPort}"].
-        hr
-    h3 Connect with Websocket Clients
-    .div
-        p MaQiaTTo broker enables MQTT connectivity via Websockets. So you can follow up MQTT Web clients for your tests.
-        li MaQiaTTo provides a basic and functional #[a( href='http://maqiatto.com/webclient' target='_blank') MQTT over Websocket test page] for your test and development requirements.
-        li #[a( href='http://www.hivemq.com/demos/websocket-client/' target='_blank') HiveMQ's MQTT over Websocket client] is a proven client and you can test your broker by following #[a( href='./images/maqiattowebsock.png' target='_blank') these steps].
+  h1 Connect your devices
+  .stats
+    .stat.host
+      span Host
+      b: code= broker.host
+    .stat
+      span MQTT
+      b= broker.tcpPort
+    .stat
+      span MQTT over TLS
+      b= broker.tlsPort
+    .stat
+      span WebSocket
+      b= broker.wsPort
+    .stat
+      span Secure WebSocket
+      b= broker.wssPort
+
+  section.card
+    h2 Sample code
+    p You can connect to the MaQiaTTo broker with these devices using our sample code:
+    ul
+      li Linux-based devices (Raspberry Pi, BeagleBone, Ubuntu etc.): #[a(href='https://github.com/cagdasdoner/maqiatto/tree/master/linux-based', rel='noopener') linux-based]
+      li ESP32 with the C SDK: #[a(href='https://github.com/cagdasdoner/maqiatto/tree/master/esp32', rel='noopener') esp32]
+      li ESP8266 with the Arduino IDE: #[a(href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_arduino', rel='noopener') esp8266_arduino]
+      li ESP8266 with Lua: #[a(href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_lua', rel='noopener') esp8266_lua]
+      li ESP8266 with MicroPython: #[a(href='https://github.com/cagdasdoner/maqiatto/tree/master/esp8266_micropython', rel='noopener') esp8266_micropython]
+
+  section.card
+    h2 Secure MQTT over TLS
+    ul
+      li The secure ports are #[strong= broker.tlsPort] (MQTT over TLS) and #[strong= broker.wssPort] (secure WebSocket).
+      li The broker uses a publicly trusted Let's Encrypt certificate for #[strong= broker.host], so no custom CA file is needed: use your platform's default CA store.
+      li TLS 1.2 or newer is required.
+
+  section.card
+    h2 Mosquitto command-line clients
+    p You can publish and subscribe with the Mosquitto client tools on Windows and Linux. Use your MQTT username and password from #[a(href='/configure') Broker configuration], and a topic you added there:
+    pre: code
+      | mosquitto_sub -h #{broker.host} -p #{broker.tcpPort} -u USERNAME -P PASSWORD -t 'TOPIC'
+      | 
+      | mosquitto_pub -h #{broker.host} -p #{broker.tcpPort} -u USERNAME -P PASSWORD -t 'TOPIC' -m 'hello'
+    p For MQTT over TLS, use the system CA store (for example #[code --capath /etc/ssl/certs]) and port #[code= broker.tlsPort] with #[code -p #{broker.tlsPort}].
+    p Older step-by-step guide: #[a(href='/images/maqiattoconsole.png', target='_blank') console screenshot].
+
+  section.card
+    h2 WebSocket clients
+    p MaQiaTTo supports MQTT over WebSocket, so you can test your broker with web-based MQTT clients.
+    ul
+      li MaQiaTTo provides a basic #[a(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') MQTT over WebSocket test page].
+      li #[a(href='http://www.hivemq.com/demos/websocket-client/', target='_blank', rel='noopener') HiveMQ's MQTT over WebSocket client] is a proven client; you can test your broker by following #[a(href='/images/maqiattowebsock.png', target='_blank') these steps].

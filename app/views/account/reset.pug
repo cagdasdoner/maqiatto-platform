@@ -1,17 +1,15 @@
 extends ../layout
 
+block vars
+  - var pageClass = 'form'
+
 block content
-  .col-sm-8.col-sm-offset-2
+  section.card
+    h1 Reset password
     form(method='POST')
-      legend Reset Password
       input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-        label(for='password') New Password
-        input.form-control(type='password', name='password', id='password', placeholder='New password', autofocus, required)
-      .form-group
-        label(for='confirm') Confirm Password
-        input.form-control(type='password', name='confirm', id='confirm', placeholder='Confirm password', required)
-      .form-group
-        button.btn.btn-primary.btn-reset(type='submit')
-          i.far.fa-keyboard.fa-sm
-          | Change Password
+      label(for='password') New password
+      input(type='password', name='password', id='password', autocomplete='new-password', autofocus, required)
+      label(for='confirm') Confirm password
+      input(type='password', name='confirm', id='confirm', autocomplete='new-password', required)
+      button.wide(type='submit') Change password

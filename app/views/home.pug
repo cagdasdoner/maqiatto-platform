@@ -1,46 +1,81 @@
 extends layout-ads
+include partials/icons
 
 block content
-  h1 MaQiaTTo Broker Live!
-  p.lead A ready-to-use, online and free MQTT broker for IoT community. 
-  hr
-  .row
-    .col-sm-6
-      h2 Self Configuration
-      p See how to configure the broker with your own settings and topics.
-      p
-        a.btn.btn-default(href='/examples', role='button') View details »
-    .col-sm-6
-      h2 Simply Connect It
-      p MaQiaTTo provides several connection interfaces for your clients.
-      p
-        a.btn.btn-default(href='/connect', role='button') View details »
-    .col-sm-6
-      h2 Go Unlimited and Free
-      p You can use it now with unlimited user capabilities and messages for free.
-      p
-        a.btn.btn-default(href='/configure', role='button') View details »
-    .col-sm-6
-      h2 About the Tech
-      p Focus on MQTT client development, not server maintenance!
-      p
-        a.btn.btn-default(href='/about', role='button') View details »
-    .col-sm-6
-      h2 Status Report
-      p Instantly, you can monitor the service status of the system.
-      p
-        a.btn.btn-default(href='/monitor', role='button') View details »
-    .col-sm-6
-      h2 Web Client
-      p Use our web client to connect to any MQTT broker!
-      p
-        a.btn.btn-default(href='http://maqiatto.com/webclient', role='button' target='_blank') View details »
-    .col-sm-6
-      h2 Like it ?
-      if !dedicated
-        p Help us to deal with cloud and maintenance costs and unleash extra features!
-        p
-          a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
-      p Start following to keep updated!
-      p
-        a.twitter-follow-button(href='https://twitter.com/qia_t', data-show-screen-name='false', data-show-count='true', data-size='large')
+  section.intro
+    span.badge.ok Broker live
+    if dedicated
+      h1 Your MQTT broker, ready to use
+      p.lead Add your topics and connect your devices over MQTT, TLS or WebSocket. Focus on your devices, not on server maintenance.
+    else
+      h1 Free online MQTT broker for the IoT community
+      p.lead Ready to use: sign up, add your topics and connect your devices over MQTT, TLS or WebSocket. Focus on your devices, not on server maintenance.
+    .actions
+      if user
+        a.button(href='/configure') Broker configuration
+      else if showSignup
+        a.button(href='/signup') Create a free account
+      else
+        a.button(href='/login') Log in
+      a.button.ghost(href='/connect') How to connect
+
+  .stats
+    .stat.host
+      span Host
+      b: code= broker.host
+    .stat
+      span MQTT
+      b= broker.tcpPort
+    .stat
+      span MQTT over TLS
+      b= broker.tlsPort
+    .stat
+      span WebSocket
+      b= broker.wsPort
+    .stat
+      span Secure WebSocket
+      b= broker.wssPort
+
+  .grid
+    .card
+      +icon('gear')
+      h2 Self configuration
+      p.muted Add your own topics and change your MQTT password in a few clicks.
+      a.go(href='/examples') See how →
+    .card
+      +icon('plug')
+      h2 Simply connect it
+      p.muted MQTT over TCP, TLS and WebSocket, with sample code for Linux, ESP32 and ESP8266.
+      a.go(href='/connect') Connection guide →
+    .card
+      +icon('infinity')
+      h2 Go unlimited and free
+      p.muted Use it now with unlimited user capabilities and messages, for free.
+      a.go(href='/configure') Configure your broker →
+    .card
+      +icon('chip')
+      h2 About the tech
+      p.muted Focus on MQTT client development, not server maintenance.
+      a.go(href='/about') Read more →
+    .card
+      +icon('pulse')
+      h2 Status report
+      p.muted See the service status of the broker and the server right now.
+      a.go(href='/monitor') Open status →
+    .card
+      +icon('window')
+      h2 Web client
+      p.muted Use our web client to connect to any MQTT broker from your browser.
+      a.go(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Open web client →
+    .card.support
+      +icon('heart')
+      .text
+        h2 Like it?
+        if !dedicated
+          p.muted Help us with cloud and maintenance costs and unlock extra features: no topic prefixes, your own private broker and more.
+        else
+          p.muted Follow us to stay up to date.
+      .actions
+        if !dedicated
+          a.button.patreon(href='https://maqiatto.com/patreon/join') Become a patron
+        a.button.ghost(href='https://twitter.com/qia_t', rel='noopener') Follow @qia_t on X

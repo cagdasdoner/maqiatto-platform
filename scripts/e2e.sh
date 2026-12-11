@@ -63,8 +63,8 @@ for p in / /login /monitor /connect /features; do
   out=$(node_in_web "
     require('http').get({host: 'localhost', port: 8080, path: process.argv[1], headers: {'X-Forwarded-Proto': 'https', Host: 'test.local'}}, r => {
       let b = ''; r.on('data', d => b += d); r.on('end', () => {
-        const up = /Broker is\s*: <strong>UP/.test(b) ? ' broker=UP' : '';
-        const port = (b.match(/TCP Port\s*: <strong>(\d+)/) || [])[1];
+        const up = /data-broker=\x22UP/.test(b) ? ' broker=UP' : '';
+        const port = (b.match(/data-tcp-port=\x22(\d+)/) || [])[1];
         console.log(r.statusCode + up + (port ? ' tcpPort=' + port : ''));
       });
     }).on('error', e => console.log('ERR ' + e.message));" "$p")

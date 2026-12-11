@@ -1,22 +1,23 @@
 extends layout-ads
-block content
-  .page-header
-    h3 About MaQiaTTo
-    p MaQiaTTo is a ready-to-use online and free MQTT message broker for IoT developers and testers. That means you will neither need to buy a cloud instance to access your broker from any location (behind NAT or not:) nor install any libraries or tools for messaging subsystem. It was totally developed for IoT developers by IoT developers who have already addressed cloud based communication issues on different platforms. 
-    p It is powered by Mosquitto MQTT library in its core and have several operations for Access Control Lists which are specialized for each user.
-    p Get the connection instructions from here: #[a(href="/examples") How to Connect.]
-    p Please inform us on any case or request related with MaQiaTTo via #[a(href="/contact") Contact Page.]
-    p MaQaiTTo.com has more than 1000 active users and at least 2000 device connections per day and still aims to provide a true free service. However it works on AWS cloud instance which has monthly payments. To create a smoother service for IoT community traffic, disk and bandwidth limits have increased which costs a lot after increasing user and device count. Now we kindly invite you to support MaQiaTTo and build better and totally free environment for instant IoT device connectivity. Use the button below to support us for a better MQTT experience.
-      .a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
-    hr
-    h3 About MQTT
-    p MQTT stands for MQ Telemetry Transport. It is a publish/subscribe, extremely simple and lightweight messaging protocol, designed for constrained devices and low-bandwidth, high-latency or unreliable networks. The design principles are to minimise network bandwidth and device resource requirements whilst also attempting to ensure reliability and some degree of assurance of delivery. These principles also turn out to make the protocol ideal of the emerging “machine-to-machine” (M2M) or “Internet of Things” world of connected devices, and for mobile applications where bandwidth and battery power are at a premium.
-    .row
-        .col-sm-6
-            img.img-responsive(src='https://www.eclipse.org/community/eclipse_newsletter/2014/february/images/febarticle2.1.png')
-        .col-sm-6
-            img.img-responsive(src='https://www.eclipse.org/community/eclipse_newsletter/2014/february/images/febarticle2.2.png')
-    p Each node that connected to MQTT Broker have the ability of listening incoming messages to a specific topic which means subscribing; and sending some data to specific topic which means publishing. 
-    p For more info #[a(href="https://mqtt.org/") click here.]
-    br
 
+block vars
+  - var pageClass = 'narrow'
+
+block content
+  h1 About MaQiaTTo
+  section.card
+    p MaQiaTTo is a ready-to-use online and free MQTT message broker for IoT developers and testers. You need neither a cloud instance to reach your broker from any location (behind NAT or not) nor any libraries or tools for the messaging subsystem. It was developed for IoT developers by IoT developers who have already solved cloud-based communication issues on different platforms.
+    p It is powered by the Mosquitto MQTT broker at its core, with access control lists specialized for each user.
+    p Get the connection instructions here: #[a(href='/connect') How to connect]. Please tell us about any issue or request via the #[a(href='/contact') contact page].
+  section.card
+    h2 Support MaQiaTTo
+    p MaQiaTTo has more than 1000 active users and at least 2000 device connections per day, and it still aims to be a truly free service. It runs on an AWS cloud instance with monthly costs, and as users and devices grew, so did traffic, disk and bandwidth costs. We kindly invite you to support MaQiaTTo and help keep instant IoT connectivity free for everyone.
+    a.button.patreon(href='https://maqiatto.com/patreon/join') Become a patron
+  section.card
+    h2 About MQTT
+    p MQTT stands for MQ Telemetry Transport. It is a publish/subscribe, extremely simple and lightweight messaging protocol, designed for constrained devices and low-bandwidth, high-latency or unreliable networks. The design principles are to minimise network bandwidth and device resource requirements while also attempting to ensure reliability and some degree of assurance of delivery. These principles also make the protocol ideal for the emerging machine-to-machine (M2M) or Internet of Things world of connected devices, and for mobile applications where bandwidth and battery power are at a premium.
+    .shots
+      img(src='https://www.eclipse.org/community/eclipse_newsletter/2014/february/images/febarticle2.1.png', alt='MQTT publish and subscribe', loading='lazy')
+      img(src='https://www.eclipse.org/community/eclipse_newsletter/2014/february/images/febarticle2.2.png', alt='MQTT broker with clients', loading='lazy')
+    p Each node connected to an MQTT broker can listen for incoming messages on a specific topic, which is subscribing, and send data to a specific topic, which is publishing.
+    p For more information, see #[a(href='https://mqtt.org/', rel='noopener') mqtt.org].

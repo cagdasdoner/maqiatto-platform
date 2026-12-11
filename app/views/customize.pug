@@ -1,16 +1,20 @@
 extends layout
+
+block vars
+  - var pageClass = 'narrow'
+
 block content
-  .page-header
-    h3 Need consultancy for your IoT projects?
-    p We offer you to provide top-to-bottom, device-to-cloud consultancy and development for those issues that having on your IoT projects.
-    p
-    p If you are interested, please #[a(href="/contact") Contact Us.]
-    h3 Need a customized broker for your own?
-    p We offer you to prepare a customized broker for your own projects. Just get your cloud instance and it will be powered by MQTT. 
-    p Here is what we offer for you :
-    li You will not need to use your email as a topic prefix.
-    li You will be able to add unlimited users to bind with your topics.
-    li Port numbers will not be fixed.
-    li Google and FB login will be supported.
-    p
-    p If you are interested, please #[a(href="/contact") Contact Us.]
+  h1 Customize your own broker
+  section.card
+    h2 Need consultancy for your IoT projects?
+    p We provide top-to-bottom, device-to-cloud consultancy and development for the issues you have in your IoT projects.
+    p If you are interested, please #[a(href='/contact') contact us].
+  section.card
+    h2 Need a customized broker of your own?
+    p We can prepare a customized broker for your own projects. Just get your cloud instance and it will be powered by MQTT. Here is what we offer:
+    ul
+      li You will not need to use your email as a topic prefix.
+      li You will be able to add unlimited users to bind with your topics.
+      li Port numbers will not be fixed.
+      li Google and Facebook login will be supported.
+    p If you are interested, please #[a(href='/contact') contact us].

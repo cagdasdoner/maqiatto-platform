@@ -1,28 +1,22 @@
 extends layout-ads
+
+block vars
+  - var pageClass = 'narrow'
+
 block content
-  .page-header
-    h3 Configuring Your Broker
-    p Here are the steps to help you while configuring your own MQTT broker:
-    .div 
-        p 1. After registeration, select Broker Configuration from drop down menu.
-        img.img-responsive(src='./images/header.png')
-        hr
-        p 2. In Broker Configuration page, you will be able to add users and pass keys under User Management section.
-        p Your current broker user name will be your e-mail address which you have been already registered to MaQiaTTo. 
-        hr
-        p 3. It is recommended to change your broker password before using it. Your initial broker password is same as with your account's.
-        img.img-responsive(src='./images/mqttpass.png')
-        hr
-        p 4. The most important step is allowing topics in your Access Control List (ACL).
-        img.img-responsive(src='./images/topicmanagement.png')
-        p Each topic will start with your e-mail as a prefix.
-        hr
-        p 5. After adding the topics, you will see a list of allowed topic list that you are authorized to use. Use # and + as wildcards.
-        img.img-responsive(src='./images/topicadded.png')
-        hr
-        p 6. Now you can continue with #[a( href='/connect' ) How To Connect] page.
-    
-
-
-    
-      
+  h1 Configuring your broker
+  p.muted These steps help you set up your own topics and MQTT login.
+  section.card
+    ol.steps
+      li
+        | After you sign up, log in and open #[a(href='/configure') Broker configuration] from your account menu at the top right.
+      li
+        | In the #[strong MQTT login] section you see your MQTT username. On the free broker it is the email address you signed up with.
+      li
+        | Change your MQTT password before you use it. Until you do, it is the password you signed up with.
+      li
+        | The most important step: add the topics you want to use in the #[strong Topics] section. On the free broker each topic starts with your email address as a prefix.
+      li
+        | The topics you added are listed under #[strong Your topics]; you are authorized to use them. Use # and + as wildcards within them.
+      li
+        | Now continue with #[a(href='/connect') How to connect].

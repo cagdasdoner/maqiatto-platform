@@ -1,63 +1,35 @@
-.navbar.navbar-default.navbar-fixed-top
-  .container
-    script(async='', src='https://platform.twitter.com/widgets.js', charset='utf-8')
-    .navbar-header
-      button.navbar-toggle(type='button', data-toggle='collapse', data-target='.navbar-collapse')
-        span.sr-only Toggle navigation
-        span.icon-bar
-        span.icon-bar
-        span.icon-bar
-      a.bmc-button(href='/')
-        img(src='/favicon.png') 
-        span(style='margin-left:4px') MaQiaTTo
-    .collapse.navbar-collapse
-      ul.nav.navbar-nav
-        li(class=(title === 'About') ? 'active' : undefined)
-          a(href='/about') About
-        li.dropdown(class=(title === 'How To Configure' || title === 'How To Connect') ? 'active' : undefined) 
-          a.dropdown-toggle(href='#', data-toggle='dropdown') How To
-            i.caret
-          ul.dropdown-menu
-              li
-                a(href='/examples') Configure
-                li.divider
-              li
-                a(href='/connect') Connect
-        li(class=(title === 'Monitor') ? 'active' : undefined) 
-          a(href='/monitor') Monitor
-        li(class=(title === 'Contact') ? 'active' : undefined)
-          a(href='/contact') Contact
-
-      ul.nav.navbar-nav.navbar-right
-        li(class=(title === 'Pricing') ? 'active' : undefined)
-          a(target='_blank', href='https://www.patreon.com/maqiatto?fan_landing=true') Pricing & Support
-        //- li
-        //-   a.bmc-button(target='_blank', href='https://www.buymeacoffee.com/a2pdJFC5v')
-        //-     img(src='https://www.buymeacoffee.com/assets/img/BMC-btn-logo.svg', alt='Buy Me A Macchiato (Tall) Pls:)')
-        //-     span(style='margin-left:2px;font-size:13px;') Donate!
+- var on = function (t) { return [].concat(t).indexOf(title) >= 0 ? 'on' : undefined; };
+header.top
+  .in
+    a.brand(href='/')
+      include logo
+      span MaQiaTTo
+    input#nav.sr(type='checkbox', aria-label='Menu')
+    label.navbtn(for='nav', aria-hidden='true')
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    nav(aria-label='Main')
+      .links
+        a(href='/examples', class=on('How To Configure')) Get started
+        a(href='/connect', class=on('How To Connect')) Connect
+        a(href='/monitor', class=on('Monitoring Page')) Status
+        a(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Web client
+        a(href='/about', class=on('About')) About
+        a(href='/contact', class=on('Contact')) Contact
+        a(href='https://maqiatto.com/patreon/join') Pricing
+      .me
         if !user
-          li(class=(title === 'Login') ? 'active' : undefined)
-            a(href='/login') Login
+          a(href='/login', class=on('Login')) Log in
           if showSignup
-            li(class=(title === 'Create Account') ? 'active' : undefined)
-              a(href='/signup') Create Account
+            a.button(href='/signup') Sign up free
         else
-          li.dropdown(class=(title === 'Account Management' || title === 'Broker Configuration') ? 'active' : undefined)
-            a.dropdown-toggle(href='#', data-toggle='dropdown')
-              if user.profile.picture
-                img(src=user.profile.picture)
-              else
-                img(src=user.gravatar(60))
-              span=user.profile.name || user.email
-              i.caret
-            ul.dropdown-menu
-              li
-                a(href='/configure') Broker Configuration
-              li.divider
-              li
-                a(href='/account') My Account
-              li.divider
-              li
-                a(href='/logout') Logout
-        li
-          a.twitter-follow-button(href='https://twitter.com/qia_t', data-show-screen-name='false', data-show-count='true', data-size='large')
+          details.usermenu
+            summary(class=on(['Account Management', 'Broker Configuration']))
+              img(src=user.profile.picture || user.gravatar(60), alt='')
+              span= user.profile.name || user.email
+            .panel
+              .who= user.email
+              a(href='/configure') Broker configuration
+              a(href='/account') My account
+              a(href='https://maqiatto.com/patreon/login') My Patreon page
+              hr
+              a(href='/logout') Log out

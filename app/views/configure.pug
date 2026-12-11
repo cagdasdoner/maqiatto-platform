@@ -1,107 +1,96 @@
 extends layout-ads
 
+block vars
+  - var pageClass = 'narrow'
+
 block content
-
-  .page-header
-    h2 Broker Configuration 
-    hr
-    h3 Topic Management
+  .hero
+    h1 Broker configuration
     if dedicated
-      li Wildcards: + matches one level and # matches all remaining levels, for example home/+/temperature or home/#.
-      li The first level of a topic (home in home/#) can't be a wildcard and can't start with $. Once you add it, other users can't use it.
+      span.badge.ok Dedicated broker
     else if perk
-      li Patron perk: your topics don't need the #[strong #{username}/] prefix. Thank you for your support!
-      li Wildcards: + matches one level and # matches all remaining levels, for example home/+/temperature or home/#.
-      li The first level of a topic (home in home/#) can't be a wildcard, can't contain @ and can't start with $. Once you add it, other users can't use it.
-      li Topics that already have your prefix keep working. To add another one, type the prefix too.
+      span.badge.tier Patron perk
     else
-      li Notice your MQTT user name is a prefix for all topics. To get rid of prefixes and be able to use wildcards:
-      a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
-    br
-    form.form-horizontal(action='/configure/update', method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-        label.col-sm-3.control-label(for='topic') New Topic :
-        .col-sm-7
-          .input-box
-            span #{usertopicprefix}
-            input(name='topic', id='topic')
-            
-      .form-group
-        .col-sm-offset-3.col-sm-4
-          button.btn.btn.btn-primary(type='submit')
-            i.fas.fa-plus.fa-sm
-            | Add Topic
+      span.badge Free plan
+  p.muted Connect as #[strong= username] to #[code= broker.host].
 
-    li Available Topics :
-    ul
-      for acl in topics
-        form.form-horizontal(action='/configure/deleteTopic', method='POST')
-          input(type='hidden', name='_csrf', value=_csrf)
-          li #[strong #{acl.topic}] &nbsp&nbsp&nbsp
-            button.btn.btn.btn-danger(type='submit' name='topic' id='topic' value=acl.topic)
-              i.col-xs-3.fas.fa-trash-alt.fa-xs
-    hr
-    h3 User Management
-    if !dedicated
-      li Username for your MQTT connection is : #[strong #{username}]. To change it:
-      a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
-    else
-      li Username for your MQTT connection is : #[strong #{username}] 
-    br
-    form.form-horizontal(action='/configure/updateUser', method='POST')
+  section.card
+    h2 Topics
+    .note
+      if dedicated
+        ul
+          li Wildcards: + matches one level and # matches all remaining levels, for example #[code home/+/temperature] or #[code home/#].
+          li The first level of a topic (home in #[code home/#]) can't be a wildcard and can't start with $. Once you add it, other users can't use it.
+      else if perk
+        ul
+          li Patron perk: your topics don't need the #[strong #{username}/] prefix. Thank you for your support!
+          li Wildcards: + matches one level and # matches all remaining levels, for example #[code home/+/temperature] or #[code home/#].
+          li The first level of a topic (home in #[code home/#]) can't be a wildcard, can't contain @ and can't start with $. Once you add it, other users can't use it.
+          li Topics that already have your prefix keep working. To add another one, type the prefix too.
+      else
+        p Your MQTT user name is a prefix for all your topics. To get rid of the prefix and use wildcards, become a patron.
+        a.button.patreon(href='https://maqiatto.com/patreon/join') Become a patron
+    form(action='/configure/update', method='POST')
       input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-        label.col-sm-3.control-label(for='username') MQTT Username :
-        .col-sm-7
-          .input-box
-            if !dedicated
-              input(value=username, name='username', id='username', disabled)
-            if dedicated
-              input(value=username, name='username', id='username')
-      .form-group
-        .col-sm-offset-3.col-sm-4
-          if !dedicated
-            button.btn.btn.btn-primary.disabled(type='submit')
-              i.fas.fa-pencil-alt.fa-sm Change Username
+      label(for='topic') New topic
+      .row
+        div
+          .prefixed
+            span(title=usertopicprefix)= usertopicprefix
+            input(type='text', name='topic', id='topic', autocomplete='off', spellcheck='false', required)
+        button(type='submit') Add topic
+    h3 Your topics
+    if topics && topics.length
+      ul.topics
+        for acl in topics
+          li
+            code= acl.topic
+            form(action='/configure/deleteTopic', method='POST')
+              input(type='hidden', name='_csrf', value=_csrf)
+              button.small.danger(type='submit', name='topic', value=acl.topic, aria-label='Delete ' + acl.topic) Delete
+    else
+      .empty No topics yet. Add your first one above.
+
+  section.card
+    h2 MQTT login
+    form(action='/configure/updateUser', method='POST')
+      input(type='hidden', name='_csrf', value=_csrf)
+      label(for='username') MQTT username
+      .row
+        div
           if dedicated
-            button.btn.btn.btn-primary(type='submit')
-              i.fas.fa-pencil-alt.fa-sm Change Username
-
-    li Your default MQTT Broker password will be the same with the one that you've already logged in to this system.
-    br
-    form.form-horizontal(action='/configure/updatePassword', method='POST')
+            input(type='text', value=username, name='username', id='username', autocomplete='off', spellcheck='false')
+          else
+            input(type='text', value=username, name='username', id='username', disabled)
+        if dedicated
+          button(type='submit') Change username
+      if !dedicated
+        p.hint On the free broker your username is your email address. Patrons with their own private broker can choose usernames.
+    form(action='/configure/updatePassword', method='POST')
       input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-        label.col-sm-3.control-label(for='password') New MQTT Password :
-        .col-sm-7
-          .input-box
-            input(type='password', name='password', id='password')
-            
-      .form-group
-        .col-sm-offset-3.col-sm-4
-          button.btn.btn.btn-primary(type='submit')
-            i.fas.fa-pencil-alt.fa-sm Change Password
-    hr
-    h3 Port Management
-    form.form-horizontal(action='/configure/updatePorts', method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-          label.col-sm-3.control-label(for='porttcp') MQTT TCP Port :
-          .col-sm-7
-            .input-box
-              input(value=broker.tcpPort, name='porttcp', id='porttcp', disabled)
-      .form-group
-          label.col-sm-3.control-label(for='portsecuresock') Secure MQTT over TLS/SSL:
-          .col-sm-5
-            .input-box
-              input(value=broker.tlsPort, name='portsecuresock', id='portsecuresock', disabled)
-            .label Let's Encrypt certificate: use your system CA store
-            if !dedicated
-              .a(target='_blank', href='https://www.patreon.com/bePatron?u=24592277', data-patreon-widget-type='become-patron-button') Become a Patron!
+      label(for='password') New MQTT password
+      .row
+        div
+          input(type='password', name='password', id='password', autocomplete='new-password')
+        button(type='submit') Change password
+      p.hint Your MQTT password starts as the password you signed up with. Changing your login password on #[a(href='/account') My account] doesn't change it.
 
-      .form-group
-          label.col-sm-3.control-label(for='portwebsock') MQTT over Websocket Port :
-          .col-sm-7
-            .input-box
-              input(value=broker.wsPort, name='portwebsock', id='portwebsock', disabled)
+  section.card
+    h2 Connection
+    .stats
+      .stat.host
+        span Host
+        b: code= broker.host
+      .stat
+        span MQTT
+        b= broker.tcpPort
+      .stat
+        span MQTT over TLS
+        b= broker.tlsPort
+      .stat
+        span WebSocket
+        b= broker.wsPort
+      .stat
+        span Secure WebSocket
+        b= broker.wssPort
+    p.hint TLS uses a Let's Encrypt certificate: use your system's CA store, no custom CA file needed. #[a(href='/connect') Connection guide]

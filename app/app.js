@@ -21,6 +21,8 @@ const sass = require('node-sass-middleware');
 const multer = require('multer');
 
 const http = require('http');
+const fs = require('fs');
+const crypto = require('crypto');
 
 const upload = multer({ dest: path.join(__dirname, 'uploads') });
 
@@ -42,6 +44,11 @@ const brokerInfo = {
   wssPort: process.env.WSS_PUBLIC_PORT || '4883',
 };
 const showSignup = process.env.SHOW_SIGNUP !== 'no';
+// Static files are cached for a year, so pages link the stylesheet and script with a content hash.
+const assetVersion = crypto.createHash('sha1')
+  .update(fs.readFileSync(path.join(__dirname, 'public/css/site.css')))
+  .update(fs.readFileSync(path.join(__dirname, 'public/js/main.js')))
+  .digest('hex').slice(0, 10);
 const showBrokerStats = process.env.SHOW_BROKER_STATS !== 'no';
 
 /**
@@ -123,6 +130,7 @@ app.use((req, res, next) => {
   res.locals.broker = brokerInfo;
   res.locals.showSignup = showSignup;
   res.locals.showBrokerStats = showBrokerStats;
+  res.locals.assetVersion = assetVersion;
   next();
 });
 app.use((req, res, next) => {

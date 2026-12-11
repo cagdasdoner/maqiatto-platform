@@ -1,15 +1,16 @@
 extends ../layout
 
+block vars
+  - var pageClass = 'form'
+
 block content
-  .col-sm-8.col-sm-offset-2
+  section.card
+    h1 Forgot password
+    p.muted Enter your email address and we will send you password reset instructions.
     form(method='POST')
-      legend Forgot Password
       input(type='hidden', name='_csrf', value=_csrf)
-      .form-group
-        p Enter your email address below and we will send you password reset instructions.
-        label.control-label(for='email') Email
-        input.form-control(type='email', name='email', id='email', placeholder='Email', autofocus, required)
-      .form-group
-        button.btn.btn-primary(type='submit')
-          i.fas.fa-key.fa-sm
-          | Reset Password
+      label(for='email') Email
+      input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
+      button.wide(type='submit') Reset password
+    .links-row
+      a(href='/login') Back to log in
