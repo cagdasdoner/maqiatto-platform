@@ -48,6 +48,7 @@ const showSignup = process.env.SHOW_SIGNUP !== 'no';
 const assetVersion = crypto.createHash('sha1')
   .update(fs.readFileSync(path.join(__dirname, 'public/css/site.css')))
   .update(fs.readFileSync(path.join(__dirname, 'public/js/main.js')))
+  .update(fs.readFileSync(path.join(__dirname, 'public/js/theme.js')))
   .digest('hex').slice(0, 10);
 const showBrokerStats = process.env.SHOW_BROKER_STATS !== 'no';
 
@@ -131,6 +132,9 @@ app.use((req, res, next) => {
   res.locals.showSignup = showSignup;
   res.locals.showBrokerStats = showBrokerStats;
   res.locals.assetVersion = assetVersion;
+  res.locals.dedicated = process.env.RUN_DEDICATED === 'yes';
+  res.locals.brokerUp = monitorController.brokerUp();
+  res.locals.path = req.path;
   next();
 });
 app.use((req, res, next) => {

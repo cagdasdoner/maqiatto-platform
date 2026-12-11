@@ -1,14 +1,11 @@
 if messages && (messages.errors || messages.info || messages.success)
   .flash(role='status')
     if messages.errors
-      .note.bad
-        for error in messages.errors
-          div= error.msg
+      for error in messages.errors
+        .msg.bad= error.msg
     if messages.info
-      .note.info
-        for info in messages.info
-          div= info.msg
+      for info in messages.info
+        .msg.info= info.msg
     if messages.success
-      .note.ok
-        for success in messages.success
-          div= success.msg
+      for success in messages.success
+        .msg= success.msg

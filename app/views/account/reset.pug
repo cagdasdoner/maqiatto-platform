@@ -1,15 +1,18 @@
 extends ../layout
 
 block vars
-  - var pageClass = 'form'
+  - var footRuled = true
+  - var footLinks = 'short'
 
 block content
-  section.card
-    h1 Reset password
-    form(method='POST')
+  .formcard.panel
+    form.stack(method='POST')
       input(type='hidden', name='_csrf', value=_csrf)
-      label(for='password') New password
-      input(type='password', name='password', id='password', autocomplete='new-password', autofocus, required)
-      label(for='confirm') Confirm password
-      input(type='password', name='confirm', id='confirm', autocomplete='new-password', required)
-      button.wide(type='submit') Change password
+      h1(style='font-size:30px;margin:0') Choose a new password
+      .field
+        label(for='password') New password
+        input(type='password', name='password', id='password', autocomplete='new-password', autofocus, required)
+      .field
+        label(for='confirm') Repeat password
+        input(type='password', name='confirm', id='confirm', autocomplete='new-password', required)
+      button.submit(type='submit') Change password

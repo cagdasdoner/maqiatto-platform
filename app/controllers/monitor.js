@@ -45,6 +45,9 @@ mqtt_client.on('message', function(topic, message, packet) {
     }
 });
 
+// For the header badges: is the website's own connection to the broker up?
+exports.brokerUp = () => connectedToBroker;
+
 /**
  * GET /monitor
  * Status page.

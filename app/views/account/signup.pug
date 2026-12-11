@@ -1,24 +1,6 @@
-extends ../layout
+extends auth
 
 block vars
-  - var pageClass = 'form'
-
-block content
-  section.card
-    h1 Create your free account
-    p.muted Get your own topics on the free MQTT broker in a minute.
-    form(id='signup-form', method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      label(for='email') Email
-      input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
-      p.hint Your email address is also your MQTT username.
-      label(for='password') Password
-      input(type='password', name='password', id='password', autocomplete='new-password', required)
-      label(for='confirmPassword') Confirm password
-      input(type='password', name='confirmPassword', id='confirmPassword', autocomplete='new-password', required)
-      p.hint By signing up you accept the #[a(href='https://maqiatto.com/terms', target='_blank') Terms of Use].
-      script(src='https://www.google.com/recaptcha/api.js')
-      button.wide.g-recaptcha(data-sitekey='6Lf7qMAUAAAAAFtyul2aYGYcQCjMq_KvkrMQUnUi', data-callback='signupSubmit') Sign up
-    .links-row
-      span.muted Already have an account?
-      a(href='/login') Log in
+  - var mode = 'signup'
+  - var footRuled = true
+  - var footLinks = 'short'

@@ -1,9 +1,11 @@
-footer.foot
-  .in
-    span © MaQiaTTo
+footer.foot(class=footRuled ? 'ruled' : undefined)
+  span= dedicated ? 'MaQiaTTo, an online MQTT broker' : 'MaQiaTTo, a free online MQTT broker'
+  nav(aria-label='Footer')
     a(href='https://maqiatto.com/terms') Terms of Use
     a(href='/contact') Contact
-    a(href='https://maqiatto.com/patreon/join') Patreon
-    span.sp
-    a(href='https://twitter.com/qia_t', rel='noopener') X (Twitter)
-    a(href='https://github.com/cagdasdoner/maqiatto', rel='noopener') GitHub
+    if footLinks !== 'short'
+      a(href='/monitor') Status
+      a(href='/about') About
+      a(href='https://github.com/cagdasdoner/maqiatto', rel='noopener') GitHub
+    if !dedicated
+      a(href='https://www.patreon.com/maqiatto', rel='noopener') Patreon

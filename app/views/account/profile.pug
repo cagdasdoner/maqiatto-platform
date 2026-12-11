@@ -1,56 +1,75 @@
 extends ../layout
 
 block vars
-  - var pageClass = 'narrow'
+  - var bodyClass = 'app'
+  - var footRuled = true
+  - var footLinks = 'short'
+  - var sideCurrent = 'account'
 
-block content
-  .hero
-    h1 My account
-  p.muted Signed in as #[strong= user.email]. Your MQTT settings are on the #[a(href='/configure') broker configuration] page.
+block header
+  include ../partials/appheader
 
-  section.card
-    h2 Profile
-    form(action='/account/profile', method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      label(for='email') Email
-      input(type='email', name='email', id='email', value=user.email, disabled)
-      label(for='name') Name
-      input(type='text', name='name', id='name', value=user.profile.name, autocomplete='name')
-      label Gender
-      .radios
-        label
-          input(type='radio', checked=user.profile.gender=='male', name='gender', value='male')
-          | Male
-        label
-          input(type='radio', checked=user.profile.gender=='female', name='gender', value='female')
-          | Female
-        label
-          input(type='radio', checked=user.profile.gender=='other', name='gender', value='other')
-          | Other
-      label(for='location') Location
-      input(type='text', name='location', id='location', value=user.profile.location)
-      label(for='website') Website
-      input(type='text', name='website', id='website', value=user.profile.website, autocomplete='url')
-      label Picture
-      .split
-        img.avatar(src=user.gravatar(), width='72', height='72', alt='')
-        p.hint Your picture comes from #[a(href='https://gravatar.com', rel='noopener') Gravatar], using your email address.
-      button(type='submit') Update profile
+block body
+  .shell
+    include ../partials/side
+    main
+      .pagehead
+        div
+          h1 Account
+          p Your login to this site. Your MQTT login is on the #[a(href='/configure#connection') Overview].
+      include ../partials/flash
 
-  section.card
-    h2 Change password
-    p.muted The password you log in to this site with. Your MQTT password is separate: change it on the #[a(href='/configure') broker configuration] page.
-    form(action='/account/password', method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      label(for='password') New password
-      input(type='password', name='password', id='password', autocomplete='new-password')
-      label(for='confirmPassword') Confirm password
-      input(type='password', name='confirmPassword', id='confirmPassword', autocomplete='new-password')
-      button(type='submit') Change password
+      section.card
+        h2 Profile
+        form.stack(action='/account/profile', method='POST')
+          input(type='hidden', name='_csrf', value=_csrf)
+          .row-inline
+            img.avatar(src=user.gravatar(), width='56', height='56', alt='')
+            p.hint Your picture comes from #[a(href='https://gravatar.com', rel='noopener') Gravatar], using your email address.
+          .field
+            label(for='email') Email
+            input(type='email', name='email', id='email', value=user.email, disabled)
+          .field
+            label(for='name') Name
+            input(type='text', name='name', id='name', value=user.profile.name, autocomplete='name')
+          .field
+            span.label Gender
+            .radios
+              label
+                input(type='radio', checked=user.profile.gender=='male', name='gender', value='male')
+                | Male
+              label
+                input(type='radio', checked=user.profile.gender=='female', name='gender', value='female')
+                | Female
+              label
+                input(type='radio', checked=user.profile.gender=='other', name='gender', value='other')
+                | Other
+          .field
+            label(for='location') Location
+            input(type='text', name='location', id='location', value=user.profile.location)
+          .field
+            label(for='website') Website
+            input(type='text', name='website', id='website', value=user.profile.website, autocomplete='url')
+          div
+            button.btn(type='submit') Update profile
 
-  section.card.danger-zone
-    h2 Delete account
-    p.muted You can delete your account, but keep in mind this action is irreversible.
-    form(action='/account/delete', method='POST', onsubmit="return confirm('Are you sure you want to delete your account?');")
-      input(type='hidden', name='_csrf', value=_csrf)
-      button.danger(type='submit') Delete my account
+      section.card
+        h2 Change password
+        p.hint The password you log in to this site with. It doesn't change your MQTT password.
+        form.stack(action='/account/password', method='POST')
+          input(type='hidden', name='_csrf', value=_csrf)
+          .field
+            label(for='password') New password
+            input(type='password', name='password', id='password', autocomplete='new-password')
+          .field
+            label(for='confirmPassword') Repeat password
+            input(type='password', name='confirmPassword', id='confirmPassword', autocomplete='new-password')
+          div
+            button.btn(type='submit') Change password
+
+      section.card
+        h2 Delete account
+        p.hint You can delete your account, but keep in mind this action is irreversible.
+        form(action='/account/delete', method='POST', onsubmit="return confirm('Are you sure you want to delete your account?');")
+          input(type='hidden', name='_csrf', value=_csrf)
+          button.btn.danger(type='submit') Delete my account

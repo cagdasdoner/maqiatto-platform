@@ -1,15 +1,18 @@
+block vars
 doctype html
 html(lang='en')
   head
     include partials/head
     block head
-  body
-    block vars
-    include partials/header
-    main(class=pageClass)
-      include partials/flash
-      block content
-    include partials/footer
+  body(class=bodyClass)
+    block header
+      include partials/header
+    block body
+      main.page(class=pageClass)
+        include partials/flash
+        block content
+    block footer
+      include partials/footer
     script(src='/js/lib/jquery-3.1.1.min.js')
     script(src='/js/main.js?v=' + assetVersion)
     block scripts

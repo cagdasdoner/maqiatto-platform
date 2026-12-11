@@ -1,0 +1,7 @@
+- var here = function (k) { return k === sideCurrent ? 'page' : undefined; };
+nav.side(aria-label='Dashboard')
+  a(href='/configure#overview', aria-current=here('overview')) Overview
+  a(href='/configure#topics') Topics
+  a(href='/configure#connection') Credentials
+  a(href='/configure#live') Web client
+  a(href='/account', aria-current=here('account')) Account

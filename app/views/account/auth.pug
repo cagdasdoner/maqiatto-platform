@@ -1,0 +1,71 @@
+extends ../layout
+
+block vars
+  - var footRuled = true
+  - var footLinks = 'short'
+
+block header
+  include ../partials/authheader
+
+block body
+  main.auth
+    section.intro
+      h1 Your broker account
+      if dedicated
+        p Log in to manage your MQTT logins and topics on #{broker.host}.
+      else
+        p One account gives you the broker login, your topics and the web client on maqiatto.com.
+      - var tick = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>'
+      ul.checks
+        if dedicated
+          li
+            != tick
+            span Change your MQTT username and password on your dashboard.
+        else
+          li
+            != tick
+            span Your MQTT username is your email; your password is the one you choose here.
+        li
+          != tick
+          span Add topics on your dashboard and connect right away.
+        li
+          != tick
+          span Patrons: sign in with Patreon to manage your private broker.
+    section.panel(aria-label='Account form')
+      if showSignup
+        nav.seg(aria-label='Choose')
+          a(href='/login', aria-current=mode === 'login' ? 'page' : undefined) Log in
+          a(href='/signup', aria-current=mode === 'signup' ? 'page' : undefined) Create account
+      include ../partials/flash
+      if mode === 'login'
+        form.stack(method='POST', action='/login')
+          input(type='hidden', name='_csrf', value=_csrf)
+          .field
+            label(for='email') Email
+            input(type='email', name='email', id='email', autocomplete='email', placeholder='you@example.com', autofocus, required)
+          .field
+            .row
+              label(for='password') Password
+              a(href='/forgot') Forgot it?
+            input(type='password', name='password', id='password', autocomplete='current-password', required)
+          button.submit(type='submit') Log in
+      else
+        form.stack(id='signup-form', method='POST')
+          input(type='hidden', name='_csrf', value=_csrf)
+          .field
+            label(for='email') Email
+            input(type='email', name='email', id='email', autocomplete='email', placeholder='you@example.com', autofocus, required)
+          .field
+            label(for='password') Password
+            input(type='password', name='password', id='password', autocomplete='new-password', required)
+          .field
+            label(for='confirmPassword') Repeat password
+            input(type='password', name='confirmPassword', id='confirmPassword', autocomplete='new-password', required)
+          p.hint By creating an account you accept the #[a(href='https://maqiatto.com/terms') Terms of Use]. This form is protected by reCAPTCHA.
+          script(src='https://www.google.com/recaptcha/api.js')
+          button.submit.g-recaptcha(data-sitekey='6Lf7qMAUAAAAAFtyul2aYGYcQCjMq_KvkrMQUnUi', data-callback='signupSubmit') Create my free account
+      .or or
+      a.patreon-btn(href='https://maqiatto.com/patreon/login')
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="15" cy="9.5" r="6.5" style="fill:#F96854"/><rect x="3" y="3" width="3.6" height="18" style="fill:var(--ink)"/></svg>
+        | Sign in with Patreon
+      p.center-note For patrons' private brokers. The free broker only needs an email.

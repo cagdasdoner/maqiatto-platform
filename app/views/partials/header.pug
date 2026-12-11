@@ -1,35 +1,19 @@
-- var on = function (t) { return [].concat(t).indexOf(title) >= 0 ? 'on' : undefined; };
+- var on = function (p) { return path === p ? 'on' : undefined; };
 header.top
   .in
-    a.brand(href='/')
-      include logo
-      span MaQiaTTo
-    input#nav.sr(type='checkbox', aria-label='Menu')
-    label.navbtn(for='nav', aria-hidden='true')
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-    nav(aria-label='Main')
-      .links
-        a(href='/examples', class=on('How To Configure')) Get started
-        a(href='/connect', class=on('How To Connect')) Connect
-        a(href='/monitor', class=on('Monitoring Page')) Status
-        a(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Web client
-        a(href='/about', class=on('About')) About
-        a(href='/contact', class=on('Contact')) Contact
-        a(href='https://maqiatto.com/patreon/join') Pricing
-      .me
-        if !user
-          a(href='/login', class=on('Login')) Log in
-          if showSignup
-            a.button(href='/signup') Sign up free
-        else
-          details.usermenu
-            summary(class=on(['Account Management', 'Broker Configuration']))
-              img(src=user.profile.picture || user.gravatar(60), alt='')
-              span= user.profile.name || user.email
-            .panel
-              .who= user.email
-              a(href='/configure') Broker configuration
-              a(href='/account') My account
-              a(href='https://maqiatto.com/patreon/login') My Patreon page
-              hr
-              a(href='/logout') Log out
+    include brand
+    nav.mainnav(aria-label='Main')
+      a(href='/connect', class=on('/connect')) Connect
+      if !dedicated
+        a(href='/#plans') Plans
+      a(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Web client
+      a(href='/monitor', class=on('/monitor')) Status
+    .right
+      include themebtn
+      if user
+        a.navlink(href='/logout') Log out
+        a.navcta(href='/configure') Dashboard
+      else
+        a.navlink(href='/login') Log in
+        if showSignup
+          a.navcta(href='/signup') Get a free broker

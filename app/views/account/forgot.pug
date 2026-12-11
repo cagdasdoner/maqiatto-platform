@@ -1,16 +1,17 @@
 extends ../layout
 
 block vars
-  - var pageClass = 'form'
+  - var footRuled = true
+  - var footLinks = 'short'
 
 block content
-  section.card
-    h1 Forgot password
-    p.muted Enter your email address and we will send you password reset instructions.
-    form(method='POST')
+  .formcard.panel
+    form.stack(method='POST')
       input(type='hidden', name='_csrf', value=_csrf)
-      label(for='email') Email
-      input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
-      button.wide(type='submit') Reset password
-    .links-row
-      a(href='/login') Back to log in
+      h1(style='font-size:30px;margin:0') Forgot your password?
+      p.hint Enter your email address and we will send you password reset instructions.
+      .field
+        label(for='email') Email
+        input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
+      button.submit(type='submit') Reset password
+      p.hint: a(href='/login') Back to log in

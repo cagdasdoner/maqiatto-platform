@@ -1,0 +1,13 @@
+header.top
+  .in
+    include brand
+    if dedicated
+      span.pill.accent Dedicated broker
+    else if perk
+      span.pill.brew Patron perk
+    else
+      span.pill Free broker
+    .spacer
+    span.who= user.email
+    include themebtn
+    a.navlink.tight(href='/logout') Log out

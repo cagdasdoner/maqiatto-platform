@@ -1,19 +1,20 @@
 extends layout
 
-block vars
-  - var pageClass = 'narrow'
-
 block content
   h1 Contact us
-  p.muted Questions, issues or suggestions about MaQiaTTo: write to us here.
+  p.lead Questions, issues or suggestions about MaQiaTTo: write to us here.
   section.card
-    form(method='POST')
+    form.stack(method='POST')
       input(type='hidden', name='_csrf', value=_csrf)
       if (unknownUser)
-        label(for='name') Name
-        input(type='text', name='name', id='name', autocomplete='name', autofocus=true)
-        label(for='email') Email
-        input(type='text', name='email', id='email', autocomplete='email')
-      label(for='message') Please describe the issue or suggestion
-      textarea(name='message', id='message', rows='7')
-      button(type='submit') Send
+        .field
+          label(for='name') Name
+          input(type='text', name='name', id='name', autocomplete='name', autofocus=true)
+        .field
+          label(for='email') Email
+          input(type='text', name='email', id='email', autocomplete='email')
+      .field
+        label(for='message') Please describe the issue or suggestion
+        textarea(name='message', id='message', rows='7')
+      div
+        button.btn(type='submit') Send

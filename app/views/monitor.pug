@@ -1,44 +1,54 @@
 extends layout
 
+block vars
+  - var pageClass = 'wide'
+
 block content
   - var bytes = function (v) { var n = Number(v); if (!isFinite(n) || v === '' || v == null) return v; var u = ['B', 'KB', 'MB', 'GB', 'TB']; var i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
-  .hero
-    h1 Broker status
+  .pagehead
+    h1 Status
     if result.stat == 'UP'
-      span.badge.ok(data-broker=result.stat) Up
+      span.status(data-broker=result.stat) Broker up
     else
-      span.badge.bad Under maintenance
+      span.status.bad Broker under maintenance
   if result.stat == 'UP'
-    .stats
-      .stat.host
-        span Host
-        b: code= broker.host
-      .stat
-        span MQTT
-        b(data-tcp-port=broker.tcpPort)= broker.tcpPort
-      .stat
-        span MQTT over TLS
-        b= broker.tlsPort
-      .stat
-        span WebSocket
-        b= broker.wsPort
-      .stat
-        span Secure WebSocket
-        b= broker.wssPort
-    if showBrokerStats
-      h2 Right now
-      .stats
-        .stat
-          span Connected clients
-          b= result.clis
-        .stat
-          span Sent since start
-          b= bytes(result.sent)
-        .stat
-          span Received since start
-          b= bytes(result.recv)
+    section.card
+      h2 Broker
+      .tiles
+        .tile
+          .k Host
+          code= broker.host
+        if showBrokerStats
+          .tile
+            .k Connected now
+            b= result.clis + ' clients'
+          .tile
+            .k Sent since start
+            b= bytes(result.sent)
+          .tile
+            .k Received since start
+            b= bytes(result.recv)
+      .tablebox
+        table.t
+          thead
+            tr
+              th(scope='col', style='width:40%') Protocol
+              th(scope='col') Port
+          tbody
+            tr
+              th(scope='row') MQTT
+              td: code(data-tcp-port=broker.tcpPort)= broker.tcpPort
+            tr
+              th(scope='row') MQTT over TLS
+              td: code= broker.tlsPort
+            tr
+              th(scope='row') WebSocket
+              td: code= broker.wsPort
+            tr
+              th(scope='row') Secure WebSocket
+              td: code= broker.wssPort
   else
-    p.note.bad The broker is under maintenance. Please try again a little later.
+    .msg.bad The broker is under maintenance. Please try again a little later.
   section.card
-    h2 Server status
+    h2 Server
     iframe.frame(src='/status', title='Server status', scrolling='no')

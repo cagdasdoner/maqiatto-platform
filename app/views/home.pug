@@ -1,81 +1,133 @@
 extends layout-ads
-include partials/icons
 
-block content
-  section.intro
-    span.badge.ok Broker live
-    if dedicated
-      h1 Your MQTT broker, ready to use
-      p.lead Add your topics and connect your devices over MQTT, TLS or WebSocket. Focus on your devices, not on server maintenance.
-    else
-      h1 Free online MQTT broker for the IoT community
-      p.lead Ready to use: sign up, add your topics and connect your devices over MQTT, TLS or WebSocket. Focus on your devices, not on server maintenance.
-    .actions
-      if user
-        a.button(href='/configure') Broker configuration
-      else if showSignup
-        a.button(href='/signup') Create a free account
-      else
-        a.button(href='/login') Log in
-      a.button.ghost(href='/connect') How to connect
-
-  .stats
-    .stat.host
-      span Host
-      b: code= broker.host
-    .stat
-      span MQTT
-      b= broker.tcpPort
-    .stat
-      span MQTT over TLS
-      b= broker.tlsPort
-    .stat
-      span WebSocket
-      b= broker.wsPort
-    .stat
-      span Secure WebSocket
-      b= broker.wssPort
-
-  .grid
-    .card
-      +icon('gear')
-      h2 Self configuration
-      p.muted Add your own topics and change your MQTT password in a few clicks.
-      a.go(href='/examples') See how →
-    .card
-      +icon('plug')
-      h2 Simply connect it
-      p.muted MQTT over TCP, TLS and WebSocket, with sample code for Linux, ESP32 and ESP8266.
-      a.go(href='/connect') Connection guide →
-    .card
-      +icon('infinity')
-      h2 Go unlimited and free
-      p.muted Use it now with unlimited user capabilities and messages, for free.
-      a.go(href='/configure') Configure your broker →
-    .card
-      +icon('chip')
-      h2 About the tech
-      p.muted Focus on MQTT client development, not server maintenance.
-      a.go(href='/about') Read more →
-    .card
-      +icon('pulse')
-      h2 Status report
-      p.muted See the service status of the broker and the server right now.
-      a.go(href='/monitor') Open status →
-    .card
-      +icon('window')
-      h2 Web client
-      p.muted Use our web client to connect to any MQTT broker from your browser.
-      a.go(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Open web client →
-    .card.support
-      +icon('heart')
-      .text
-        h2 Like it?
-        if !dedicated
-          p.muted Help us with cloud and maintenance costs and unlock extra features: no topic prefixes, your own private broker and more.
+block body
+  main
+    section.hero
+      .copy
+        if brokerUp
+          span.status Broker up on #{broker.host}
         else
-          p.muted Follow us to stay up to date.
-      .actions
-        if !dedicated
-          a.button.patreon(href='https://maqiatto.com/patreon/join') Become a patron
-        a.button.ghost(href='https://twitter.com/qia_t', rel='noopener') Follow @qia_t on X
+          span.status.bad Broker under maintenance
+        if dedicated
+          h1 Your MQTT broker, online and ready for your devices.
+          p.lead Add a topic and connect over MQTT, TLS or WebSocket in a minute. No server to run.
+        else
+          h1 A free MQTT broker, online and ready for your devices.
+          p.lead Sign up, add a topic and connect over MQTT, TLS or WebSocket in a minute. No server to run. When you need your own broker, patrons get a private one.
+        .actions
+          if user
+            a.btn.lg(href='/configure') Open your dashboard
+          else if showSignup
+            a.btn.lg(href='/signup') Create a free account
+          else
+            a.btn.lg(href='/login') Log in
+          a.btn.lg.secondary(href='/connect') How to connect
+        #connect.ports
+          span
+            code= broker.tcpPort
+            |  
+            span MQTT
+          span
+            code= broker.tlsPort
+            |  
+            span MQTT over TLS
+          span
+            code= broker.wsPort
+            |  
+            span WebSocket
+          span
+            code= broker.wssPort
+            |  
+            span Secure WebSocket
+      .term(aria-label='Example: subscribing with mosquitto_sub')
+        .bar
+          span.dot(style='background:#F87171')
+          span.dot(style='background:#FACC15')
+          span.dot(style='background:#4ADE80')
+          span terminal
+        - var who = dedicated ? 'your-login' : 'you@example.com'
+        - var px = dedicated ? '' : 'you@example.com/'
+        pre.
+          <span class="t-m">$</span> mosquitto_sub -h #{broker.host} -p #{broker.tcpPort} \
+              -u #{who} -P '••••••••' \
+              -t '#{px}home/#' -v
+          <span class="t-tp">#{px}home/kitchen/temp</span> 21.4
+          <span class="t-tp">#{px}home/door</span> open
+          <span class="t-tp">#{px}home/kitchen/temp</span> 21.6
+          <span class="t-m">█</span>
+
+    section#features.band
+      h2.band-title Everything to get a device talking
+      p.band-sub Focus on your MQTT clients, not on running a server.
+      .features
+        .feature
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h4l3-8 2 16 3-8h4"/></svg>
+          h3: a(href='/connect') Four ways to connect
+          p MQTT, MQTT over TLS, WebSocket and Secure WebSocket, all on #{broker.host}.
+        .feature
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          h3: a(href='/connect') TLS that just works
+          p A Let's Encrypt certificate: your system's CA store is enough. TLS 1.2 or newer.
+        .feature
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 21h10M8 9l3 3-3 3M13 15h3"/></svg>
+          h3: a(href='http://maqiatto.com/webclient', target='_blank', rel='noopener') Web client
+          p Publish and subscribe from your browser to test a topic before you flash a device.
+        .feature
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h3l2-5 4 10 2-5h7"/></svg>
+          h3: a(href='/monitor') Live status
+          p See whether the broker and the server are up, any time, on the status page.
+        .feature
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+          h3: a(href='/connect') Device examples
+          p Sample code for ESP32, ESP8266 (Arduino, Lua, MicroPython) and Linux boards.
+        .feature
+          <svg class="brew" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12 3v3"/></svg>
+          h3: a(href='https://maqiatto.com/patreon/join') Your own private broker
+          p Patrons get a broker only their logins reach, with bridges, an HTTP API and nightly backups.
+
+    if !dedicated
+      section#plans.plans-band
+        .in
+          h2.band-title Free to start. Support it for more.
+          p.band-sub Paid tiers run through Patreon. Your support pays for the servers.
+          .plans
+            .plan
+              h3 Free
+              p.price $0
+              ul
+                li The public broker on maqiatto.com
+                li Topics under your email prefix
+                li All four ports, TLS included
+              if user
+                a.go(href='/configure') Open your dashboard
+              else
+                a.go(href='/signup') Create a free account
+            .plan
+              h3 Supporters with Benefits
+              p.price $3.30
+                small  / month
+              ul
+                li Topics without the email prefix
+                li Wildcards + and # on the free broker
+              a.go(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon
+            .plan.featured
+              .head
+                h3 Supporters with Privileges
+                span.tag Own broker
+              p.price $9.90
+                small  / month
+              ul
+                li Your own private MQTT broker
+                li Your address &lt;name&gt;.maqiatto.com, Secure WebSocket on 443
+                li Bridges to AWS IoT, HiveMQ Cloud or your servers
+                li HTTP API and nightly backups
+              a.go.primary(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon
+            .plan
+              h3 Supporters with Independence
+              p.price $12.90
+                small  / month
+              ul
+                li Everything in Privileges
+                li No limits on connections or API use
+                li A dedicated server of your own when it is ready
+              a.go(href='https://www.patreon.com/maqiatto/membership', rel='noopener') Join on Patreon

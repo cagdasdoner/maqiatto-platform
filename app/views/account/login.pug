@@ -1,21 +1,6 @@
-extends ../layout
+extends auth
 
 block vars
-  - var pageClass = 'form'
-
-block content
-  section.card
-    h1 Log in
-    p.muted Manage your topics and MQTT login.
-    form(method='POST')
-      input(type='hidden', name='_csrf', value=_csrf)
-      label(for='email') Email
-      input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
-      label(for='password') Password
-      input(type='password', name='password', id='password', autocomplete='current-password', required)
-      button.wide(type='submit') Log in
-    .links-row
-      a(href='/forgot') Forgot your password?
-      if showSignup
-        a(href='/signup') Create an account
-  p.hint Patreon supporter? #[a(href='https://maqiatto.com/patreon/login') Sign in with Patreon] to see your membership and private broker.
+  - var mode = 'login'
+  - var footRuled = true
+  - var footLinks = 'short'

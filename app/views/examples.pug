@@ -1,22 +1,13 @@
 extends layout-ads
 
-block vars
-  - var pageClass = 'narrow'
-
 block content
   h1 Configuring your broker
-  p.muted These steps help you set up your own topics and MQTT login.
+  p.lead These steps set up your topics and MQTT login.
   section.card
     ol.steps
-      li
-        | After you sign up, log in and open #[a(href='/configure') Broker configuration] from your account menu at the top right.
-      li
-        | In the #[strong MQTT login] section you see your MQTT username. On the free broker it is the email address you signed up with.
-      li
-        | Change your MQTT password before you use it. Until you do, it is the password you signed up with.
-      li
-        | The most important step: add the topics you want to use in the #[strong Topics] section. On the free broker each topic starts with your email address as a prefix.
-      li
-        | The topics you added are listed under #[strong Your topics]; you are authorized to use them. Use # and + as wildcards within them.
-      li
-        | Now continue with #[a(href='/connect') How to connect].
+      li: span After you sign up, log in: your #[a(href='/configure') dashboard] opens.
+      li: span Under #[b Connection] you see your MQTT username. On the free broker it is the email address you signed up with.
+      li: span Change your MQTT password with the #[b Change] button next to it. Until you do, it is the password you signed up with.
+      li: span The most important step: add the topics you want to use under #[b Topics]. On the free broker each topic starts with your email address as a prefix.
+      li: span Use # and + as wildcards within your topics. Watch messages arrive under #[b Live messages].
+      li: span Now continue with #[a(href='/connect') How to connect].
