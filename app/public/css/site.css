@@ -54,7 +54,7 @@ body.app .top .in{max-width:1220px;gap:12px 20px}
 .status{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-size:14px;font-weight:600}
 .status::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .status.bad{background:var(--bad-soft);color:var(--bad)}.status.warn{background:var(--warn-soft);color:var(--warn)}
-.tag{padding:3px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700}
+.tag{white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700}
 .msg{padding:10px 12px;border-radius:10px;font-size:14px;font-weight:600;background:var(--ok-soft);color:var(--ok)}
 .msg.bad{background:var(--bad-soft);color:var(--bad)}.msg.info{background:var(--accent-soft);color:var(--accent)}
 .flash{display:flex;flex-direction:column;gap:8px}
