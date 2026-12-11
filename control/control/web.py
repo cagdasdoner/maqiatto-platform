@@ -45,88 +45,184 @@ def link_failed(token):
 STATUS_TEXT = {"active_patron": "Active", "declined_patron": "Payment declined",
                "former_patron": "Ended", None: "Free follower"}
 
-CSS = """
-:root{color-scheme:light dark;--bg:#f6f7f9;--surface:#fff;--surface-2:#eef1f5;--ink:#0f172a;--muted:#475569;
---line:#e2e8f0;--accent:#1a64c8;--on-accent:#fff;--accent-soft:#e3eefb;--ok:#13703a;--ok-soft:#e3f4e9;
---warn:#8a5300;--warn-soft:#fbf1d6;--bad:#b91c1c;--bad-soft:#fbe7e7;--brew:#8f4e12;--brew-soft:#f7ece0}
-@media (prefers-color-scheme:dark){:root{--bg:#0b0f14;--surface:#121821;--surface-2:#1a2230;--ink:#e6eaf0;
---muted:#9aa6b5;--line:#263142;--accent:#5aa9ff;--on-accent:#06101f;--accent-soft:#122640;--ok:#4ade80;
---ok-soft:#0f2a1a;--warn:#facc15;--warn-soft:#2a230c;--bad:#f87171;--bad-soft:#2d1416;--brew:#f0b27a;
---brew-soft:#2a1c10}}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,
-sans-serif;min-height:100vh;display:flex;flex-direction:column}
-a{color:var(--accent);text-underline-offset:2px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.top{background:var(--surface);border-bottom:1px solid var(--line)}
-.top .in,.foot .in{max-width:1240px;margin:0 auto;padding:10px 20px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
-.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:19px;
-letter-spacing:-.01em;min-height:44px}
-.top nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:2px}
-.top nav a{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;color:var(--muted);
-text-decoration:none;font-weight:600;font-size:14px}.top nav a:hover{background:var(--surface-2);color:var(--ink)}
-main{width:100%;max-width:820px;margin:0 auto;padding:32px 20px 16px;flex:1}main.wide{max-width:1240px}
-h1,h2,h3{letter-spacing:-.01em;line-height:1.25}h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:0 0 12px}
-h3{font-size:16px;margin:0 0 8px}p{margin:10px 0}ul{padding-left:20px}li{margin:6px 0}
+# Look: the approved design ("MaQiaTTo UI redesign" canvas, screens 4 and 5) and the maqiatto.com website's
+# parts. Fonts come from the website (/fonts/ on maqiatto.com; api.maqiatto.com passes /fonts/* to it).
+_LIGHT = ("--bg:#F6F7F9;--surface:#FFFFFF;--surface-2:#EEF1F5;--ink:#0F172A;--muted:#475569;--line:#E2E8F0;"
+          "--accent:#1A64C8;--on-accent:#FFFFFF;--accent-soft:#E3EEFB;--ok:#13703A;--ok-soft:#E3F4E9;--warn:#8A5300;"
+          "--warn-soft:#FBF1D6;--bad:#B91C1C;--bad-soft:#FBE7E7;--brew:#8F4E12;--brew-soft:#F7ECE0;--term:#0F172A;"
+          "--term-ink:#E2E8F0;--term-muted:#94A3B8")
+_DARK = ("--bg:#0B0F14;--surface:#121821;--surface-2:#1A2230;--ink:#E6EAF0;--muted:#9AA6B5;--line:#263142;"
+         "--accent:#5AA9FF;--on-accent:#06101F;--accent-soft:#122640;--ok:#4ADE80;--ok-soft:#0F2A1A;--warn:#FACC15;"
+         "--warn-soft:#2A230C;--bad:#F87171;--bad-soft:#2D1416;--brew:#F0B27A;--brew-soft:#2A1C10;--term:#070A0E;"
+         "--term-ink:#E2E8F0;--term-muted:#8B98A9")
+CSS = ("""
+@font-face{font-family:Inter;font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/inter-latin.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:500 700;font-display:swap;src:url(/fonts/space-grotesk-latin.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 500;font-display:swap;src:url(/fonts/jetbrains-mono-latin.woff2) format('woff2')}
+:root{color-scheme:light;""" + _LIGHT + """}
+:root[data-theme=dark]{color-scheme:dark;""" + _DARK + """}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;""" + _DARK + """}}
+*,::before,::after{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif;min-height:100vh;
+display:flex;flex-direction:column}
+body.wel{font-size:16px}
+a{color:var(--accent)}a:hover{text-decoration:underline}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;letter-spacing:-0.01em}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+code,pre,textarea{font-family:'JetBrains Mono',ui-monospace,monospace}code{font-size:13.5px}
 .muted{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;margin:20px 0}
-.card>p:first-child,.card>h2+p{margin-top:0}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}
-dd{margin:0;word-break:break-word}
-.badge{display:inline-flex;align-items:center;gap:7px;padding:3px 11px;border-radius:999px;font-size:13px;
-font-weight:600;line-height:1.5;background:var(--surface-2);color:var(--muted);white-space:nowrap;vertical-align:middle}
-.badge.ok,.badge.warn,.badge.bad{color:var(--ok);background:var(--ok-soft)}.badge.warn{color:var(--warn);
-background:var(--warn-soft)}.badge.bad{color:var(--bad);background:var(--bad-soft)}
-.badge.ok::before,.badge.warn::before,.badge.bad::before{content:"";width:7px;height:7px;border-radius:50%;
-background:currentColor}.badge.tier{background:var(--brew-soft);color:var(--brew);font-weight:700}
-.hero{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.hero h1{margin:0}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
-.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:0}
-.card .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.card .stat{background:var(--surface-2);border-color:transparent}
-.stat>span{display:block;font-size:13px;color:var(--muted)}.stat>b{display:block;margin-top:2px;font-size:17px;
-word-break:break-word}.stat>b code{font-size:13px;padding:0;background:none}.stat small{color:var(--muted);font-size:13px;font-weight:400}
-label{display:block;margin:14px 0 6px;font-weight:600;font-size:14px}
-input[type=email],input[type=password],input[type=text],textarea,select{width:100%;padding:10px 12px;
+small{font-size:13px;color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+input[type=email],input[type=password],input[type=text],select,textarea{width:100%;padding:10px 12px;
 border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
-input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
-textarea{font:12.5px/1.45 ui-monospace,"JetBrains Mono",Consolas,monospace}select{width:auto}
-button,a.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin-top:16px;
-padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font:inherit;
-font-weight:600;text-decoration:none;cursor:pointer}button:hover,a.button:hover{filter:brightness(1.07)}
-button.small{min-height:34px;margin:0;padding:0 12px;font-size:13px;background:var(--surface);color:var(--ink);
-border:1px solid var(--line)}button.small:hover{background:var(--surface-2);filter:none}
-a.button.patreon{background:#f96854;color:#141518}a.button.ghost{background:var(--surface);color:var(--ink);
-border:1px solid var(--line)}
-form:has(input[name=b_agree]:not(:checked)) button[type=submit]{opacity:.45}
-.note{padding:12px 14px;border-radius:10px;margin:14px 0;background:var(--surface-2)}
-.note.ok{background:var(--ok-soft)}.note.warn{background:var(--warn-soft)}.note.bad{background:var(--bad-soft)}
-.note pre,.note input{color:var(--ink)}
-.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:12px 0}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:10px 12px;
-border-bottom:1px solid var(--line);vertical-align:top}tr:last-child>td{border-bottom:0}
-th{color:var(--muted);font-weight:600;font-size:13px;background:var(--surface-2);white-space:nowrap}
-code{font:13px ui-monospace,"JetBrains Mono",Consolas,monospace;background:var(--surface-2);padding:1px 6px;
-border-radius:6px}pre{white-space:pre-wrap;word-break:break-all;background:var(--surface-2);border:1px solid var(--line);
-border-radius:10px;padding:10px 12px;font:12.5px/1.5 ui-monospace,"JetBrains Mono",Consolas,monospace}
-pre code{background:none;padding:0}
+select{width:auto;max-width:100%}
+textarea{font-size:12.5px;line-height:1.45;resize:vertical}
+input[type=checkbox]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent)}
+form{margin:0}
+summary{cursor:pointer;font-weight:600;color:var(--accent);min-height:44px;display:flex;align-items:center}
+details>form,details>.in{padding-top:6px}
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top .in{max-width:1160px;margin:0 auto;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+body.wide .top .in{max-width:1400px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-family:'Space Grotesk',
+sans-serif;font-weight:700;font-size:20px}.brand:hover{text-decoration:none}
+.spacer{flex:1}
+.who{color:var(--muted);font-size:14px}
+.themebtn{width:44px;height:44px;display:grid;place-items:center;padding:0;border:1px solid var(--line);
+border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer}
+.themebtn .sun{display:none}
+:root[data-theme=dark] .themebtn .sun{display:block}:root[data-theme=dark] .themebtn .moon{display:none}
+.pill{padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:13px;font-weight:600}
+.pill.brew{background:var(--brew-soft);color:var(--brew);font-weight:700}
+.pill.accent{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.status{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--ok-soft);
+color:var(--ok);font-size:14px;font-weight:600;white-space:nowrap}
+.status::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.status.bad{background:var(--bad-soft);color:var(--bad)}.status.warn{background:var(--warn-soft);color:var(--warn)}
+.badge{padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:13px;
+font-weight:600;white-space:nowrap}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.tag{white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700}
+.msg{padding:12px 14px;border-radius:10px;font-weight:600;background:var(--ok-soft);color:var(--ok);
+display:flex;flex-direction:column;gap:8px}
+.msg.bad{background:var(--bad-soft);color:var(--bad)}.msg.warn{background:var(--warn-soft);color:var(--warn)}
+.msg.info{padding:10px 14px;background:var(--accent-soft);color:var(--accent);font-size:14px;font-weight:500}
+.msg input,.msg pre{font-weight:400}
+.upsell{padding:12px 14px;border-radius:10px;background:var(--brew-soft);color:var(--brew);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border:0;
+border-radius:10px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;text-decoration:none;
+cursor:pointer}.btn:hover{text-decoration:none}
+.btn.secondary{border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.btn.danger{background:var(--bad-soft);color:var(--bad)}
+.btn.sm{min-height:36px;padding:6px 12px;border-radius:8px;font-size:14px}
+.patreon-btn{display:inline-flex;align-self:flex-start;align-items:center;justify-content:center;gap:10px;
+padding:13px 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+text-decoration:none;font-weight:600}.patreon-btn:hover{text-decoration:none}
+main{width:100%;max-width:1160px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:20px;
+flex:1 0 auto}
+main.narrow{max-width:860px;padding:48px 24px 64px}
+main.wide{max-width:1400px}
+main.wel{max-width:1100px;padding:48px 24px 64px;gap:28px}
+main p{margin:0}
+main.narrow>h1{margin:0;font-size:40px;line-height:1.1}
+.lead{color:var(--muted);font-size:17px}
+.pagehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.pagehead h1{margin:0;font-size:30px}.pagehead p{margin:4px 0 0;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;
+flex-direction:column;gap:14px;min-width:0}
+.card h2{margin:0;font-size:19px}.card h3{margin:0;font-size:16px}
+.card ul,.card ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.between{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.count{color:var(--muted);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.card .tile{background:var(--surface-2);border-color:transparent}
+.k{font-size:13px;color:var(--muted)}
+.tile code{font-size:15px;word-break:break-all}
+.big{font-size:20px;font-weight:700;font-family:'Space Grotesk',sans-serif}
+.tablebox{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:separate;border-spacing:0}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--muted);font-weight:600}
+th[scope=row]{font-size:inherit;color:var(--ink);font-weight:500}
+tbody tr:last-child>td,tbody tr:last-child>th{border-bottom:0}
+td.end{text-align:right}
+td input[type=text],td input[type=password],td select{padding:7px 10px;min-width:90px}
+form.inline{display:flex;gap:6px;align-items:center}form.inline input{flex:1;min-width:120px}
+.stack{display:flex;flex-direction:column;gap:12px}.stack>.btn{align-self:flex-start}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+.fields.three{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label,.l{font-weight:600;font-size:14px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+legend{font-weight:600;font-size:14px;padding:0 0 6px}
+.suffix{display:flex;gap:8px;align-items:center}.suffix span{color:var(--muted);white-space:nowrap}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.check.sm{min-height:0;gap:8px}
+.agree{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;border:1px solid var(--line);
+background:var(--warn-soft);color:var(--ink)}.agree input{margin-top:3px}
+.saverow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.saverow span{color:var(--muted);font-size:14px}
+.saverow .off{display:none}
+form:has(input[name=b_agree]:not(:checked)) .saverow .btn{opacity:.45;cursor:not-allowed}
+form:has(input[name=b_agree]:not(:checked)) .saverow .on{display:none}
+form:has(input[name=b_agree]:not(:checked)) .saverow .off{display:inline}
+.bridge{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.meta{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;font-size:14px}.chips>span{padding:4px 10px;border-radius:8px;background:var(--surface-2)}
+pre{margin:0;padding:14px 16px;border-radius:10px;background:var(--term);color:var(--term-ink);font-size:13.5px;
+line-height:1.6;white-space:pre-wrap;word-break:break-word}
 input.link{font-size:12px;padding:6px 8px;min-width:260px}
-form.inline{display:flex;gap:8px;align-items:center;margin:0}form.inline input{flex:1;min-width:110px;padding:6px 10px}
-form.inline button{margin:0}td input[type=text]{padding:6px 8px;min-width:90px}td select{padding:6px 8px}
-label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}label.check input{margin:4px 0 0;
-width:16px;height:16px;flex:none;accent-color:var(--accent)}
-.bridge{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
-.bridge h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-details{margin:14px 0;border:1px solid var(--line);border-radius:12px;padding:0 16px}details[open]{padding-bottom:16px}
-summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:44px;display:flex;align-items:center}
-.foot{border-top:1px solid var(--line);margin-top:24px}.foot .in{padding:18px 20px;font-size:14px;color:var(--muted)}
-.foot a{color:var(--muted);text-decoration:none}.foot a:hover{color:var(--ink);text-decoration:underline}
-.foot .sp{flex:1}.actions{display:flex;flex-wrap:wrap;gap:0 10px}
-.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:16px 0}
-.plan{border:1px solid var(--line);border-radius:12px;padding:14px 16px}.plan p{margin:8px 0 0}
-.plan .price b{font-size:24px;letter-spacing:-.01em}.plan .badge{white-space:normal;border-radius:8px}
-@media (max-width:640px){h1{font-size:24px}main{padding-top:22px}.card{padding:16px;border-radius:12px}
-dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:10px}.top nav{margin-left:0}}
-"""
-SIGN_IN = f"<a class='button patreon' href='{html.escape(config.PUBLIC_BASE)}/patreon/login'>Sign in with Patreon</a>"
+.foot{max-width:1160px;width:100%;margin:0 auto;padding:20px 24px 32px;display:flex;flex-wrap:wrap;
+justify-content:space-between;gap:12px;font-size:14px;color:var(--muted);border-top:1px solid var(--line)}
+body.wide .foot{max-width:1400px}
+.foot nav{display:flex;flex-wrap:wrap;gap:18px}
+.hello{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.hello>div{flex:1 1 420px;min-width:0}
+.avatar{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--brew-soft);
+color:var(--brew);font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;flex:none}
+.hello h1{margin:0;font-size:34px}.hello p{margin:2px 0 0;color:var(--muted);font-size:17px}
+.freebox{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;background:var(--surface);
+border:1px solid var(--line);border-radius:16px;padding:22px 24px}
+.freebox>div{flex:1 1 420px;min-width:0}.freebox h2{margin:0 0 4px;font-size:21px}.freebox p{color:var(--muted)}
+.ghost{padding:13px 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+text-decoration:none;font-weight:600}.ghost:hover{text-decoration:none}
+.tiers{display:flex;flex-direction:column;gap:16px}.tiers h2{margin:0;font-size:21px}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.plan{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;
+flex-direction:column;gap:12px}
+.plan.featured{border:2px solid var(--accent);padding:21px}
+.plan .head{display:flex;justify-content:space-between;align-items:center;gap:8px}.plan h3{margin:0;font-size:18px}
+.price{font-size:30px;font-weight:700;font-family:'Space Grotesk',sans-serif}
+.price small{font-size:15px;font-weight:500}
+.plan ul{margin:0;padding-left:18px;color:var(--muted);display:flex;flex-direction:column;gap:6px;flex:1}
+.plan .go{text-align:center;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);
+color:var(--ink);text-decoration:none;font-weight:600}
+.plan .go.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.plan .go:hover{text-decoration:none}
+.again{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;
+background:var(--surface-2);color:var(--muted);font-size:15px}.again>span{flex:1 1 320px}
+.again a{padding:10px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);color:var(--ink);
+text-decoration:none;font-weight:600}
+@media (max-width:720px){main.narrow>h1{font-size:32px}.hello h1{font-size:28px}.who{order:3;flex-basis:100%}}
+""")
+
+# Light or dark: the visitor's saved choice (shared with the website), else their system's; the button
+# switches it. Allowed by its hash in the Content-Security-Policy, so it must stay byte for byte the same.
+THEME_JS = ("(function(){var r=document.documentElement,k='mq-theme',t;try{t=localStorage.getItem(k)}catch(x){}"
+            "if(t!=='dark'&&t!=='light'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?"
+            "'dark':'light'}r.setAttribute('data-theme',t);function lab(){var s=r.getAttribute('data-theme')==='dark'"
+            "?'Switch to light theme':'Switch to dark theme',b=document.querySelectorAll('[data-theme-toggle]');"
+            "for(var i=0;i<b.length;i++){b[i].setAttribute('aria-label',s);b[i].title=s}}"
+            "document.addEventListener('DOMContentLoaded',lab);document.addEventListener('click',function(ev){"
+            "var c=ev.target.closest&&ev.target.closest('[data-theme-toggle]');if(c){var n=r.getAttribute("
+            "'data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem(k,n)}"
+            "catch(x){}lab();return}var s=ev.target.closest&&ev.target.closest('[data-select]');if(s){s.select()}})})();")
+THEME_HASH = "'sha256-" + base64.b64encode(hashlib.sha256(THEME_JS.encode()).digest()).decode() + "'"
+
+PATREON_ICON = ("<svg width=18 height=18 viewBox='0 0 24 24' aria-hidden=true><circle cx=15 cy=9.5 r=6.5 "
+                "style='fill:#F96854'/><rect x=3 y=3 width=3.6 height=18 style='fill:var(--ink)'/></svg>")
+SIGN_IN = (f"<a class=patreon-btn href='{html.escape(config.PUBLIC_BASE)}/patreon/login'>{PATREON_ICON}"
+           f"Sign in with Patreon</a>")
 
 
 def e(value):
@@ -145,26 +241,44 @@ LOGO = ("<svg width=32 height=32 viewBox='0 0 32 32' aria-hidden=true><rect widt
         "style='fill:var(--accent)'/><path d='M10.5 21.5a7.5 7.5 0 0 1 11 0M7 17.6a12.5 12.5 0 0 1 18 0' "
         "style='stroke:var(--on-accent);fill:none' stroke-width=2.2 stroke-linecap=round /><circle cx=16 cy=24.6 "
         "r=2.1 style='fill:var(--on-accent)'/></svg>")
+THEME_BTN = ("<button type=button class=themebtn data-theme-toggle aria-label='Switch theme'>"
+             "<svg class=sun width=18 height=18 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2 "
+             "stroke-linecap=round aria-hidden=true><circle cx=12 cy=12 r=4 /><path d='M12 2v2M12 20v2M4.9 4.9l1.4 "
+             "1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/></svg>"
+             "<svg class=moon width=18 height=18 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2 "
+             "stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 "
+             "9.8 9.8z'/></svg></button>")
 
 
-def page_html(title, body, wide=False, index=False):
+def page_html(title, body, wide=False, index=False, main="narrow", head="", right="", foot="site"):
+    """main: narrow (text pages), "" (the patron page), wel (welcome), or wide=True (admin).
+    head: pills after the logo; right: text before the theme button; foot: site or patron."""
+    main = "wide" if wide else main
     base = e(config.PUBLIC_BASE)
-    head = (f"<header class=top><div class=in><a class=brand href='https://maqiatto.com'>{LOGO}MaQiaTTo</a>"
-            f"<nav aria-label=Main><a href='https://maqiatto.com'>Free broker</a>"
-            f"<a href='{e(config.API_BASE)}/'>API</a><a href='{e(config.PATREON_PAGE)}'>Patreon</a>"
-            f"<a href='{base}/patreon/login'>Your page</a></nav></div></header>")
-    foot = (f"<footer class=foot><div class=in><span>&copy; MaQiaTTo</span><span class=sp></span>"
-            f"<a href='{base}/patreon/terms'>Terms of Use</a><a href='https://maqiatto.com/contact'>Contact</a>"
-            f"<a href='{e(config.PATREON_PAGE)}'>Patreon</a><a href='https://maqiatto.com'>maqiatto.com</a></div></footer>")
+    top = (f"<header class=top><div class=in><a class=brand href='https://maqiatto.com'>{LOGO}MaQiaTTo</a>{head}"
+           f"<span class=spacer></span>{right}{THEME_BTN}</div></header>")
+    terms_link = f"<a href='{base}/patreon/terms'>Terms of Use</a>"
+    if foot == "patron":
+        bottom = (f"<footer class=foot><span>Questions? Message us on <a href='{e(config.PATREON_PAGE)}'>Patreon</a>."
+                  f"</span><nav aria-label=Footer>{terms_link}<a href='{e(config.API_BASE)}/'>API reference</a>"
+                  f"<a href='https://maqiatto.com'>maqiatto.com</a></nav></footer>")
+    else:
+        bottom = (f"<footer class=foot><span>MaQiaTTo, a free online MQTT broker</span><nav aria-label=Footer>"
+                  f"{terms_link}<a href='https://maqiatto.com'>maqiatto.com</a></nav></footer>")
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             + ("" if index else "<meta name=robots content=noindex>")
-            + f"<title>{e(title)}</title><style>{CSS}</style></head>"
-            f"<body>{head}<main{' class=wide' if wide else ''}>{body}</main>{foot}</body></html>")
+            + f"<title>{e(title)}</title><script>{THEME_JS}</script><style>{CSS}</style></head>"
+            f"<body{' class=' + main if main in ('wide', 'wel') else ''}>{top}"
+            f"<main{' class=' + main if main else ''}>{body}</main>{bottom}</body></html>")
 
 
 def badge(text, cls=""):
     return f"<span class='badge {e(cls)}'>{e(text)}</span>"
+
+
+def msg(text_html, cls=""):
+    return f"<div class='msg {cls}'>{text_html}</div>"
 
 
 def split_status(text):
@@ -173,10 +287,29 @@ def split_status(text):
     return (m.group(1), m.group(2)) if m else (text, "")
 
 
-def stats(items):
-    """Summary boxes: [(label, value html), ...]."""
-    return ("<div class=stats>" + "".join(f"<div class=stat><span>{e(k)}</span><b>{v}</b></div>" for k, v in items)
-            + "</div>")
+def cap(text):
+    return text[:1].upper() + text[1:]
+
+
+def tiles(items):
+    """Summary tiles: [(label, value html), ...]."""
+    return "<div class=tiles>" + "".join(f"<div class=tile><div class=k>{e(k)}</div>{v}</div>" for k, v in items) + "</div>"
+
+
+def field(fid, label, control):
+    return f"<div class=field><label for={fid}>{label}</label>{control}</div>"
+
+
+def table(head, rows, min_width=520):
+    """head: [(label, width %)], rows: html of the <tr>s."""
+    th = "".join(f"<th scope=col" + (f" style='width:{w}%'" if w else "") + f">{t}</th>" for t, w in head)
+    return (f"<div class=tablebox><table style='min-width:{min_width}px'><thead><tr>{th}</tr></thead>"
+            f"<tbody>{rows}</tbody></table></div>")
+
+
+def ports_table(rows):
+    return table([("Protocol", 32), ("Address", 68)],
+                 "".join(f"<tr><th scope=row>{e(k)}</th><td>{v}</td></tr>" for k, v in rows))
 
 
 def pledge_notice(p):
@@ -185,11 +318,11 @@ def pledge_notice(p):
         return ""
     when = date(p["next_charge_date"]) or "the next billing date"
     if p["ending"]:
-        return f"<div class='note warn'>Your membership is set to end on {e(when)}.</div>"
+        return msg(f"Your membership is set to end on {e(when)}.", "warn")
     t = service.tiers().get(p["next_tier_id"]) if p["next_tier_id"] else None
     if t and t["id"] != p["tier_id"]:
-        return (f"<div class='note'>From {e(when)} your membership changes to {e(t['title'])} "
-                f"({e(money(t['amount_cents']))}/month).</div>")
+        return msg(f"From {e(when)} your membership changes to {e(t['title'])} "
+                   f"({e(money(t['amount_cents']))}/month).", "info")
     return ""
 
 
@@ -200,99 +333,115 @@ PERK_TEXT = ("Add topics without the email prefix, for example <code>home/#</cod
 
 def account_block(tenant, broker_user, email, perk=False):
     t = config.TENANTS[tenant]
-    ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(t['broker_host'])}:{v}</code></dd>"
-                    for k, v in config.PORTS.items())
-    perk_row = (f"<dt>Topic prefix</dt><dd class=ok>Not needed (patron perk)</dd>" if perk else "")
-    return (f"<dl><dt>Website</dt><dd><a href='{e(t['site'])}/login'>{e(t['site'])}</a> "
-            f"(log in with {e(email)})</dd><dt>Broker username</dt><dd><code>{e(broker_user)}</code></dd>"
-            f"<dt>Broker password</dt><dd>the password you chose</dd>{perk_row}{ports}</dl>"
-            + (f"<p>{PERK_TEXT}</p>" if perk else "") +
-            f"<p class=muted>Add topics on the website's <a href='{e(t['site'])}/configure'>Broker "
-            f"Configuration</a> page.</p>")
+    items = [("Website", f"<a href='{e(t['site'])}/login'>{e(t['site'][8:])}</a><br><small>log in with "
+                         f"{e(email)}</small>"),
+             ("Broker username", f"<code>{e(broker_user)}</code>"),
+             ("Broker password", "The password you chose")]
+    if perk:
+        items.append(("Topic prefix", "<span class=ok>Not needed (patron perk)</span>"))
+    return (tiles(items) + "<h3>Ports</h3>"
+            + ports_table([(k, f"<code>{e(t['broker_host'])}:{v}</code>") for k, v in config.PORTS.items()])
+            + (f"<p>{PERK_TEXT}</p>" if perk else "")
+            + f"<p class=muted>Add topics on your <a href='{e(t['site'])}/configure'>dashboard</a> there.</p>")
 
 
 def link_form(message, value):
     site = config.TENANTS[service.PERK_TENANT]["site"]
-    return ((f"<div class='note bad'>{e(message)}</div>" if message else "") +
-            f"<form method=post><input type=hidden name=action value=link>"
-            f"<label for=link_email>{e(site[8:])} email</label><input id=link_email name=email type=email "
-            f"required maxlength=200 value='{e(value or '')}'>"
-            f"<label for=link_password>{e(site[8:])} password</label><input id=link_password name=password "
-            f"type=password required maxlength=128 autocomplete=current-password>"
-            f"<button type=submit>Link this account</button></form>"
+    return ((msg(e(message), "bad") if message else "") +
+            "<form method=post><input type=hidden name=action value=link><div class=fields>"
+            + field("link_email", f"{e(site[8:])} email", f"<input id=link_email name=email type=email required "
+                    f"maxlength=200 value='{e(value or '')}'>")
+            + field("link_password", f"{e(site[8:])} password", "<input id=link_password name=password "
+                    "type=password required maxlength=128 autocomplete=current-password>")
+            + "<button type=submit class=btn>Link this account</button></div></form>"
             f"<p class=muted>Signed up there with a social login and have no password? Set one first "
             f"with <a href='{e(site)}/forgot'>Forgot password</a>.</p>")
 
 
 def name_input(value, label, required=False):
-    return (f"<label for=b_name>{label}</label><div class=inline style='display:flex;gap:6px;align-items:center'>"
-            f"<input id=b_name name=name type=text maxlength=30 {'required ' if required else ''}"
-            f"pattern='[a-z0-9]+(-[a-z0-9]+)*' placeholder='for example: myhome' value='{e(value or '')}' "
-            f"style='flex:1'><span>.{e(config.NAME_DOMAIN)}</span></div>")
+    return field("b_name", label, f"<div class=suffix><input id=b_name name=name type=text maxlength=30 "
+                 f"{'required ' if required else ''}pattern='[a-z0-9]+(-[a-z0-9]+)*' placeholder='for example: myhome' "
+                 f"value='{e(value or '')}'><span>.{e(config.NAME_DOMAIN)}</span></div>")
 
 
 def create_broker_form(message, form, identity=False):
     host = config.PRIVATE_HOST
     return (f"<p>Your membership includes your own MQTT broker on <code>{e(host)}</code>, with its own ports. "
             f"Only your logins can connect to it. Choose the first login your devices will use; you can add "
-            f"more later.</p>" + (f"<div class='note bad'>{e(message)}</div>" if message else "") +
-            f"<form method=post><input type=hidden name=action value=broker-create>"
-            f"<label for=b_user>Login name</label><input id=b_user name=username type=text required maxlength=64 "
-            f"pattern='[A-Za-z0-9._@+-]{{1,64}}' placeholder='for example: home' "
-            f"value='{e((form or {}).get('username') or '')}'>"
-            f"<label for=b_pw>Password</label><input id=b_pw name=password type=password required minlength=8 "
-            f"maxlength=128 autocomplete=new-password>"
-            f"<label for=b_pw2>Repeat password</label><input id=b_pw2 name=password2 type=password required "
-            f"minlength=8 maxlength=128 autocomplete=new-password>"
+            f"more later.</p>" + (msg(e(message), "bad") if message else "") +
+            "<form method=post class=stack><input type=hidden name=action value=broker-create><div class=fields>"
+            + field("b_user", "Login name", "<input id=b_user name=username type=text required maxlength=64 "
+                    "pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='for example: home' "
+                    f"value='{e((form or {}).get('username') or '')}'>")
+            + field("b_pw", "Password", "<input id=b_pw name=password type=password required minlength=8 "
+                    "maxlength=128 autocomplete=new-password>")
+            + field("b_pw2", "Repeat password", "<input id=b_pw2 name=password2 type=password required "
+                    "minlength=8 maxlength=128 autocomplete=new-password>") + "</div>"
             + (name_input((form or {}).get("name"), "Your broker's own address (optional, you can set it later)")
                if identity else "") +
             f"<p class=muted>By creating a broker you accept the <a href='{e(config.PUBLIC_BASE)}/patreon/terms' "
-            f"target=_blank>Terms of Use</a>.</p><button type=submit>Create my broker</button></form>")
+            f"target=_blank>Terms of Use</a>.</p><button type=submit class=btn>Create my broker</button></form>")
 
 
-def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=None):
+def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=None, notices=""):
+    """The top of a patron's page with a private broker (design screen 4): heading, tiles, ports, logins, bridges."""
     text, cls = brokers.status(b)
     named = bool(b["name"]) and b["name_applied"] == b["name"]
     host = brokers.fqdn(b["name"]) if named else config.PRIVATE_HOST
-    ports = "".join(f"<dt>{e(k)}</dt><dd><code>{e(host)}:{v}</code></dd>"
-                    for k, v in config.broker_ports(b["id"]).items())
+    rows = [(k, f"<code>{e(host)}:{v}</code>") for k, v in config.broker_ports(b["id"]).items()]
     if named:
-        ports += (f"<dt>Secure WebSocket on port 443</dt><dd><code>wss://{e(host)}/mqtt</code> "
-                  f"<span class=muted>(gets through firewalls that block other ports)</span></dd>")
-    connected = (f"{e(b['clients'])} clients <small>{e(b['clients_at'].strftime('%H:%M'))} UTC</small>"
-                 if b.get("clients") is not None and b.get("clients_at") else "<small>not measured yet</small>")
+        rows.append(("Secure WebSocket on 443", f"<code>wss://{e(host)}/mqtt</code> "
+                                                f"<small>gets through strict firewalls</small>"))
+    if b.get("clients") is not None and b.get("clients_at"):
+        n = b["clients"]
+        connected = (f"<span class=big>{e(n)} client{'' if n == 1 else 's'}</span> "
+                     f"<small>{e(b['clients_at'].strftime('%H:%M'))} UTC</small>")
+    else:
+        connected = "<span class=muted>Not measured yet</span>"
     limits = (f"{e(b['max_conn'])} connections per port" if b["max_conn"] else "No connection limit")
-    backup = (f"Nightly, last {e(b['backup_at'].strftime('%d %b %H:%M'))} UTC" if b.get("backup_at")
-              else "Nightly, first one tonight")
+    backup = ("Nightly, kept 7 days. " + (f"Last: {e(b['backup_at'].strftime('%d %b %H:%M'))} UTC"
+                                          if b.get("backup_at") else "The first one is tonight."))
     short, more = split_status(text)
-    out = [f"<div class=hero><h2 style='margin:0'>Your own MQTT broker</h2>{badge(short, cls)}</div>"
-           + (f"<p class={cls}>{e(more[:1].upper() + more[1:])}</p>" if more else "")
-           + f"<p class=muted>Only the logins below can connect, and each of them can use every topic, including "
-           f"the wildcards + and #.</p>",
-           stats([("Address", f"<code>{e(host)}</code>"), ("Connected now", connected),
-                  ("Limits", f"{limits}<br><small>messages up to {brokers.MAX_PACKET_MB} MB</small>"),
-                  ("Backups", f"{backup}<br><small>kept 7 days; message us on Patreon to restore</small>")]),
-           (f"<div class='note warn'>{e(brokers.fqdn(b['name']))} is being set up, usually within a few minutes. "
-            f"Until then, use {e(config.PRIVATE_HOST)}.</div>" if b["name"] and not named else ""),
-           f"<h3 style='margin-top:18px'>Ports</h3><dl>{ports}</dl>",
-           f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
-           f"the system's certificates work as they are. WebSocket clients can use any path, such as /mqtt.</p>"]
+    out = ["<div class=pagehead><div><h1>Your private broker</h1><p>Only the logins below can connect. Every topic "
+           f"is yours, wildcards included.</p></div><span class='status {cls}'>{e(short)}</span></div>", notices]
+    if more:
+        out.append(msg(e(cap(more)), cls))
     if error:
-        out.append(f"<div class='note bad'>{e(error)}</div>")
+        out.append(msg(e(error), "bad"))
     if ok:
-        out.append(f"<div class='note ok'>{e(ok)}</div>")
+        out.append(msg(e(ok), "ok"))
+    out.append(tiles([("Address", f"<code>{e(host)}</code>"), ("Connected now", connected),
+                      ("Limits", f"<span>{limits}, messages up to {brokers.MAX_PACKET_MB} MB</span>"),
+                      ("Backups", f"<span>{backup}</span><br><small>To restore one, message us on Patreon.</small>")]))
+    if b["name"] and not named:
+        out.append(msg(f"{e(brokers.fqdn(b['name']))} is being set up, usually within a few minutes. Until then, "
+                       f"use {e(config.PRIVATE_HOST)}.", "warn"))
+    port_card = ["<section class=card><h2>Ports</h2>", ports_table(rows),
+                 f"<p class=muted>The TLS ports use a Let's Encrypt certificate for {e(host)}, so clients that trust "
+                 f"the system's certificates work as they are. WebSocket clients can use any path, such as /mqtt.</p>"]
     if manage and identity:
-        out.append("<form method=post><input type=hidden name=action value=broker-name>"
-                   + name_input(b["name"], "Change your broker's own address" if b["name"] else
-                                "Choose your broker's own address", required=True)
-                   + "<button type=submit>" + ("Change address" if b["name"] else "Set address") + "</button></form>"
-                   + ("<p class=muted>After a change, the TLS ports use the new name's certificate, so update the "
-                      "host name in your devices. The old name stops working on port 443.</p>" if b["name"] else ""))
+        port_card.append(
+            f"<details{'' if b['name'] else ' open'}><summary>"
+            + ("Change your broker's own address" if b["name"] else "Choose your broker's own address")
+            + "</summary><form method=post class=stack><input type=hidden name=action value=broker-name>"
+            + name_input(b["name"], "Address", required=True)
+            + ("<p class=muted>After a change, the TLS ports use the new name's certificate, so update the host "
+               "name in your devices. The old name stops working on port 443.</p>" if b["name"] else "")
+            + "<button type=submit class=btn>" + ("Change address" if b["name"] else "Set address")
+            + "</button></form></details>")
     elif manage and not b["name"]:
-        out.append("<p class=muted>Want your own address like <code>yourname." + e(config.NAME_DOMAIN) + "</code>, "
-                   "with Secure WebSocket on port 443? It comes with the higher tier on Patreon.</p>")
-    out.append("<h2 style='margin-top:22px'>Logins</h2><div class=scroll><table>"
-               "<tr><th>Login</th><th>New password</th><th></th></tr>")
+        port_card.append("<div class=upsell>Want your own address like <code>yourname." + e(config.NAME_DOMAIN)
+                         + "</code>, with Secure WebSocket on port 443? It comes with the higher tier on Patreon.</div>")
+    out.append("".join(port_card) + "</section>")
+    out.append(logins_block(b, names, manage))
+    out.append(bridges_block(b, manage, bridge_form_data))
+    return "".join(out)
+
+
+def logins_block(b, names, manage):
+    most = brokers.max_logins(b["id"])
+    count = f"{len(names)} of {most}" if most else f"{len(names)} login{'' if len(names) == 1 else 's'}"
+    rows = []
     for n in names:
         change = remove = ""
         if manage:
@@ -300,32 +449,34 @@ def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=N
             change = (f"<form method=post class=inline><input type=hidden name=action value=broker-password>{hidden}"
                       f"<input name=password type=password required minlength=8 maxlength=128 "
                       f"autocomplete=new-password aria-label='New password for {e(n)}'>"
-                      f"<button class=small>Change</button></form>")
-            remove = (f"<form method=post class=inline><input type=hidden name=action value=broker-remove>{hidden}"
-                      f"<button class=small>Remove</button></form>" if len(names) > 1 else "")
-        out.append(f"<tr><td><code>{e(n)}</code></td><td>{change}</td><td>{remove}</td></tr>")
-    out.append("</table></div>")
-    most = brokers.max_logins(b["id"])
+                      f"<button class='btn sm secondary'>Change</button></form>")
+            remove = (f"<form method=post><input type=hidden name=action value=broker-remove>{hidden}"
+                      f"<button class='btn sm danger'>Remove</button></form>" if len(names) > 1 else "")
+            rows.append(f"<tr><th scope=row><code>{e(n)}</code></th><td>{change}</td><td class=end>{remove}</td></tr>")
+        else:
+            rows.append(f"<tr><th scope=row><code>{e(n)}</code></th></tr>")
+    head = [("Login", 28), ("New password", 56), ("<span class=sr>Remove</span>", 16)] if manage else [("Login", 0)]
+    out = [f"<section class=card><div class=between><h2>Logins</h2><span class=count>{count}</span></div>",
+           table(head, "".join(rows), 560 if manage else 0)]
     if manage and (not most or len(names) < most):
-        out.append("<form method=post><input type=hidden name=action value=broker-add>"
-                   "<label for=add_user>Add a login</label><input id=add_user name=username type=text required "
-                   "maxlength=64 pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='login name'>"
-                   "<label for=add_pw>Its password</label><input id=add_pw name=password type=password required "
-                   "minlength=8 maxlength=128 autocomplete=new-password>"
-                   "<button type=submit>Add login</button></form>")
-    out.append(bridges_block(b, manage, bridge_form_data))
-    return "".join(out)
+        out.append("<details><summary>Add a login</summary><form method=post><input type=hidden name=action "
+                   "value=broker-add><div class=fields>"
+                   + field("add_user", "Login name", "<input id=add_user name=username type=text required "
+                           "maxlength=64 pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='for example: kitchen'>")
+                   + field("add_pw", "Password", "<input id=add_pw name=password type=password required "
+                           "minlength=8 maxlength=128 autocomplete=new-password>")
+                   + "<button type=submit class=btn>Add login</button></div></form></details>")
+    return "".join(out) + "</section>"
 
 
-def bridge_topics_html(b, br):
-    rows = []
+def bridge_topics_html(br):
+    chips = []
     for r in br["topics"]:
         here, there = e(r["local"] + r["topic"]), e(r["remote"] + r["topic"])
-        arrow = (f"<code>{here}</code> &rarr; <code>{there}</code>" if r["dir"] == "out"
-                 else f"<code>{there}</code> &rarr; <code>{here}</code>")
-        rows.append(f"<tr><td>{'out' if r['dir'] == 'out' else 'in'}</td><td>{arrow}</td><td>{r['qos']}</td></tr>")
-    return ("<div class=scroll><table><tr><th>Direction</th><th>Topics (from &rarr; to)</th><th>QoS</th></tr>"
-            + "".join(rows) + "</table></div>")
+        way = (f"<b>out</b> <code>{here}</code> &rarr; <code>{there}</code>" if r["dir"] == "out"
+               else f"<b>in</b> <code>{here}</code> &larr; <code>{there}</code>")
+        chips.append(f"<span>{way} <small>QoS {r['qos']}</small></span>")
+    return "<div class=chips>" + "".join(chips) + "</div>"
 
 
 def bridge_form(b, br=None, data=None):
@@ -359,79 +510,82 @@ def bridge_form(b, br=None, data=None):
     saved_pw = bool(br and br["remote_password"])
     saved_cert = bool(br and (br["cert_pem"] or br["ca_pem"]))
     return (
-        f"<form method=post><input type=hidden name=action value=broker-bridge-save>"
+        f"<form method=post class=stack><input type=hidden name=action value=broker-bridge-save>"
         + (f"<input type=hidden name=bridge_id value={br['id']}>" if br else "")
-        + f"<label for=bl_{sid}>Name (for you)</label><input id=bl_{sid} name=b_label type=text maxlength=40 "
-        f"value='{f('b_label')}' placeholder='for example: AWS IoT'>"
-        f"<label for=bh_{sid}>Other broker's host</label><input id=bh_{sid} name=b_host type=text required "
-        f"maxlength=253 value='{f('b_host')}' placeholder='broker.example.com'>"
-        f"<label for=bp_{sid}>Port</label><input id=bp_{sid} name=b_port type=text required inputmode=numeric "
-        f"pattern='[0-9]{{1,5}}' value='{f('b_port')}'>"
-        f"<label class=check><input type=checkbox name=b_tls value=1{' checked' if v.get('b_tls') else ''}> "
+        + "<div class='fields three'>"
+        + field(f"bl_{sid}", "Name (for you)", f"<input id=bl_{sid} name=b_label type=text maxlength=40 "
+                f"value='{f('b_label')}' placeholder='for example: AWS IoT'>")
+        + field(f"bh_{sid}", "Other broker's host", f"<input id=bh_{sid} name=b_host type=text required "
+                f"maxlength=253 value='{f('b_host')}' placeholder='broker.example.com'>")
+        + field(f"bp_{sid}", "Port", f"<input id=bp_{sid} name=b_port type=text required inputmode=numeric "
+                f"pattern='[0-9]{{1,5}}' value='{f('b_port')}'>")
+        + field(f"bu_{sid}", "Login there (optional)", f"<input id=bu_{sid} name=b_user type=text "
+                f"maxlength=512 value='{f('b_user')}' autocomplete=off>")
+        + field(f"bw_{sid}", "Password there", f"<input id=bw_{sid} name=b_pass type=password maxlength=512 "
+                f"autocomplete=new-password placeholder='{'saved: leave empty to keep it' if saved_pw else ''}'>")
+        + field(f"bc_{sid}", "Client id there (optional)", f"<input id=bc_{sid} name=b_clientid type=text "
+                f"maxlength=64 value='{f('b_clientid')}' placeholder='maqiatto-{b['id']}-{br['id'] if br else 'N'}'>")
+        + "</div>"
+        f"<label class=check><input type=checkbox name=b_tls value=1{' checked' if v.get('b_tls') else ''}>"
         f"Use TLS (the other broker's certificate is checked)</label>"
-        f"<label for=bu_{sid}>Login there (optional)</label><input id=bu_{sid} name=b_user type=text "
-        f"maxlength=512 value='{f('b_user')}' autocomplete=off>"
-        f"<label for=bw_{sid}>Password there</label><input id=bw_{sid} name=b_pass type=password maxlength=512 "
-        f"autocomplete=new-password placeholder='{'saved: leave empty to keep it' if saved_pw else ''}'>"
-        f"<label for=bc_{sid}>Client id there (optional)</label><input id=bc_{sid} name=b_clientid type=text "
-        f"maxlength=64 value='{f('b_clientid')}' placeholder='maqiatto-{b['id']}-{br['id'] if br else 'N'}'>"
-        f"<p class=muted style='margin:14px 0 4px'>Topics: <b>out</b> sends messages published here to the other "
-        f"broker, <b>in</b> brings the other broker's messages here. A prefix is put in front of the topic on that "
-        f"side: with prefix there <code>site1/</code>, <code>sensors/t</code> here is <code>site1/sensors/t</code> "
-        f"there. The same topics can't go both ways (that would loop).</p>"
-        f"<div class=scroll><table><tr><th>Direction</th><th>Topic</th><th>QoS</th><th>Prefix here</th>"
-        f"<th>Prefix there</th></tr>{''.join(rows)}</table></div>"
-        f"<details><summary>Certificates (optional, for example for AWS IoT)</summary>"
+        f"<p class=muted>Topics: <b>out</b> sends messages published here to the other broker, <b>in</b> brings the "
+        f"other broker's messages here. A prefix is put in front of the topic on that side: with prefix there "
+        f"<code>site1/</code>, <code>sensors/t</code> here is <code>site1/sensors/t</code> there. The same topics "
+        f"can't go both ways (that would loop).</p>"
+        + table([("Direction", 0), ("Topic", 0), ("QoS", 0), ("Prefix here", 0), ("Prefix there", 0)],
+                "".join(rows), 640)
+        + "<details><summary>Certificates (optional, for example for AWS IoT)</summary><div class='in stack'>"
         + ("<p class=muted>Certificates are saved. Paste new ones to replace them.</p>"
-           "<label class=check><input type=checkbox name=b_clear_cert value=1> Remove the saved certificates</label>"
+           "<label class=check><input type=checkbox name=b_clear_cert value=1>Remove the saved certificates</label>"
            if saved_cert else "")
-        + f"<label for=ba_{sid}>CA certificate of the other broker (only if it isn't from a public CA)</label>"
-        f"<textarea id=ba_{sid} name=b_ca rows=3 placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
-        f"<label for=bt_{sid}>Client certificate</label><textarea id=bt_{sid} name=b_cert rows=3 "
-        f"placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
-        f"<label for=bk_{sid}>Its private key (unencrypted)</label><textarea id=bk_{sid} name=b_key rows=3 "
-        f"placeholder='-----BEGIN PRIVATE KEY-----'></textarea></details>"
-        f"<label class=check><input type=checkbox name=b_agree value=1 required> I own the other broker or have "
+        + field(f"ba_{sid}", "CA certificate of the other broker (only if it isn't from a public CA)",
+                f"<textarea id=ba_{sid} name=b_ca rows=3 placeholder='-----BEGIN CERTIFICATE-----'></textarea>")
+        + field(f"bt_{sid}", "Client certificate", f"<textarea id=bt_{sid} name=b_cert rows=3 "
+                f"placeholder='-----BEGIN CERTIFICATE-----'></textarea>")
+        + field(f"bk_{sid}", "Its private key (unencrypted)", f"<textarea id=bk_{sid} name=b_key rows=3 "
+                f"placeholder='-----BEGIN PRIVATE KEY-----'></textarea>")
+        + "</div></details>"
+        f"<label class=agree><input type=checkbox name=b_agree value=1 required><span>I own the other broker or have "
         f"permission to connect to it, and I accept the <a href='/patreon/terms' target=_blank>Terms of Use</a>. "
-        f"Bridge changes are recorded.</label>"
-        f"<button type=submit>{'Save bridge' if br else 'Add bridge'}</button>"
-        f"<span class=muted> Saving restarts your broker; clients reconnect within seconds.</span></form>")
+        f"Bridge changes are recorded.</span></label>"
+        f"<div class=saverow><button type=submit class=btn>{'Save bridge' if br else 'Add bridge'}</button>"
+        f"<span class=on>Saving restarts your broker for a few seconds.</span>"
+        f"<span class=off>Tick the permission box to save.</span></div></form>")
 
 
 def bridges_block(b, manage, data=None):
     items = brokers.bridges(b["id"])
     if not items and not manage:
         return ""
-    out = ["<h2 style='margin-top:22px'>Bridges</h2>"
-           "<p>A bridge connects your broker to another MQTT broker (another server of yours, AWS IoT, HiveMQ "
-           "Cloud and so on) and copies the topics you choose, in either direction.</p>"]
+    out = [f"<section class=card><div class=between><h2>Bridges</h2><span class=count>{len(items)} of "
+           f"{brokers.MAX_BRIDGES}</span></div><p class=muted>Copy chosen topics between your broker and another "
+           f"one: your own server, AWS IoT, HiveMQ Cloud.</p>"]
     editing = (data or {}).get("bridge_id")
     for br in items:
         text, cls = brokers.bridge_status(br, b)
         cid = br["client_id"] or f"maqiatto-{b['id']}-{br['id']}"
         short, more = split_status(text)
-        out.append(f"<div class=bridge><h3>{e(br['label'] or br['host'])} {badge(short, cls)}</h3>"
-                   + (f"<p class={cls} style='margin-top:0'>{e(more[:1].upper() + more[1:])}</p>" if more else "")
-                   + "<dl>"
-                   f"<dt>Other broker</dt><dd><code>{e(br['host'])}:{br['port']}</code> "
-                   f"{'with TLS' if br['tls'] else 'without TLS'}</dd>"
-                   f"<dt>Login there</dt><dd>{e(br['remote_user']) if br['remote_user'] else 'none'}</dd>"
-                   f"<dt>Client id there</dt><dd><code>{e(cid)}</code></dd></dl>"
-                   + bridge_topics_html(b, br))
+        out.append(f"<div class=bridge><div class=between><h3>{e(br['label'] or br['host'])}</h3>"
+                   f"{badge(short, cls)}</div>"
+                   + (f"<p class={cls}>{e(cap(more))}</p>" if more else "")
+                   + f"<div class=meta><span><span class=muted>Other broker</span> <code>{e(br['host'])}:"
+                   f"{br['port']}</code>, {'TLS' if br['tls'] else 'without TLS'}</span><span><span class=muted>"
+                   f"Login there</span> {e(br['remote_user']) if br['remote_user'] else 'none'}</span><span>"
+                   f"<span class=muted>Client id there</span> <code>{e(cid)}</code></span></div>"
+                   + bridge_topics_html(br))
         if manage:
             mine = editing == str(br["id"])
             out.append(f"<details{' open' if mine else ''}><summary>Change this bridge</summary>"
                        + bridge_form(b, br, data if mine else None) + "</details>"
-                       f"<form method=post class=inline style='margin-top:8px'>"
-                       f"<input type=hidden name=action value=broker-bridge-remove>"
+                       f"<form method=post><input type=hidden name=action value=broker-bridge-remove>"
                        f"<input type=hidden name=bridge_id value={br['id']}>"
-                       f"<button class=small>Remove bridge</button></form>")
+                       f"<button class='btn sm danger'>Remove bridge</button></form>")
         out.append("</div>")
     if manage and len(items) < brokers.MAX_BRIDGES:
         new = data is not None and not editing
-        out.append(f"<details{' open' if new or not items else ''}><summary>Add a bridge</summary>"
+        out.append(f"<details{' open' if new else ''}><summary>Add a bridge</summary>"
                    + bridge_form(b, None, data if new else None) + "</details>")
-    return "".join(out)
+    return "".join(out) + "</section>"
 
 
 def _api_limits_text(lim):
@@ -447,52 +601,52 @@ def _api_limits_text(lim):
 def api_block(b, p, manage, new_token=None, error=""):
     """The patron page's API card: tokens (made and revoked only here) and how to use them."""
     lim = config.plan_limits(p["tier_id"])
-    out = ["<section class=card><h2>API</h2><p>Manage your broker from your own scripts and servers: "
-           f"logins, bridges, status. Reference and examples: <a href='{e(config.API_BASE)}/'>"
-           f"{e(config.API_BASE[8:])}</a>.</p><p class=muted>{e(_api_limits_text(lim))}</p>"]
+    out = ["<section class=card><h2>API</h2><p>Manage logins and bridges from your scripts. Reference: "
+           f"<a href='{e(config.API_BASE)}/'>{e(config.API_BASE[8:])}</a></p>",
+           msg(e(_api_limits_text(lim)), "info")]
     if b["api_off"]:
-        out.append("<div class='note bad'>The API is turned off for this broker: its tokens are refused. "
-                   "Please contact us.</div>")
+        out.append(msg("The API is turned off for this broker: its tokens are refused. Please contact us.", "bad"))
         manage = False
     if error:
-        out.append(f"<div class='note bad'>{e(error)}</div>")
+        out.append(msg(e(error), "bad"))
     if new_token:
-        out.append("<div class='note ok'><b>Your new token.</b> Copy it now: it is shown only this once, and we "
-                   f"keep only a fingerprint of it.<input class=link type=text readonly value='{e(new_token)}' "
-                   "onclick='this.select()' style='width:100%;margin-top:6px'><pre>curl -H \"Authorization: Bearer "
-                   f"{e(new_token)}\" {e(config.API_BASE)}/v1/broker</pre></div>")
+        out.append(msg("<span>Your new token. Copy it now: it is shown only this once, and we keep only a fingerprint "
+                       f"of it.</span><input class=link type=text readonly data-select value='{e(new_token)}'>"
+                       f"<pre>curl -H \"Authorization: Bearer {e(new_token)}\" {e(config.API_BASE)}/v1/broker</pre>"))
     toks = api.tokens(b["id"])
     if toks:
-        out.append("<div class=scroll><table><tr><th>Token</th><th>Can</th><th>Created</th><th>Last used</th>"
-                   "<th>Expires</th><th></th></tr>")
+        rows = []
         for t in toks:
-            revoke = (f"<form method=post class=inline><input type=hidden name=action value=broker-token-revoke>"
-                      f"<input type=hidden name=token_id value={t['id']}><button class=small>Revoke</button></form>"
-                      if manage else "")
-            used = (f"{e(t['last_used_at'].strftime('%Y-%m-%d %H:%M'))} UTC<br><span class=muted>"
-                    f"{e(t['last_used_ip'])}</span>" if t["last_used_at"] else "never")
+            revoke = (f"<form method=post><input type=hidden name=action value=broker-token-revoke>"
+                      f"<input type=hidden name=token_id value={t['id']}><button class='btn sm danger'>Revoke</button>"
+                      f"</form>" if manage else "")
+            used = (f"{e(t['last_used_at'].strftime('%Y-%m-%d %H:%M'))} UTC<br><small>{e(t['last_used_ip'])}</small>"
+                    if t["last_used_at"] else "never")
             exp = ("<span class=bad>expired</span>" if t["expired"] else
                    e(date(t["expires_at"])) if t["expires_at"] else "never")
-            out.append(f"<tr><td>{e(t['name'])}</td><td>{e(t['scopes'].replace(',', ', '))}</td>"
-                       f"<td>{e(date(t['created_at']))}</td><td>{used}</td><td>{exp}</td><td>{revoke}</td></tr>")
-        out.append("</table></div>")
+            rows.append(f"<tr><th scope=row>{e(t['name'])}<br><small>made {e(date(t['created_at']))}</small></th>"
+                        f"<td>{e(t['scopes'].replace(',', ', '))}</td><td>{used}</td><td>{exp}</td>"
+                        f"<td class=end>{revoke}</td></tr>")
+        out.append(table([("Token", 22), ("Can", 22), ("Last used", 18), ("Expires", 22),
+                          ("<span class=sr>Revoke</span>", 16)], "".join(rows), 640))
     if manage:
         out.append("<details" + (" open" if error else "") + "><summary>Make a token</summary>"
-                   "<form method=post><input type=hidden name=action value=broker-token-create>"
-                   "<label for=tk_name>Name (for you)</label><input id=tk_name name=token_name type=text "
-                   "maxlength=40 required placeholder='for example: deploy script'>"
-                   "<label>It can</label><label class=check><input type=checkbox checked disabled> read the status, "
-                   "logins, bridges and changes</label><label class=check><input type=checkbox name=scope_logins "
-                   "value=1> add logins, change passwords, remove logins</label><label class=check><input "
-                   "type=checkbox name=scope_bridges value=1> add, change and remove bridges (each change "
-                   "restarts your broker)</label>"
-                   "<label for=tk_days>Expires</label><select id=tk_days name=token_days>"
-                   "<option value=30>in 30 days</option><option value=90 selected>in 90 days</option>"
-                   "<option value=365>in a year</option><option value=0>never</option></select>"
+                   "<form method=post class=stack><input type=hidden name=action value=broker-token-create>"
+                   "<div class=fields style='align-items:start'>"
+                   + field("tk_name", "Name (for you)", "<input id=tk_name name=token_name type=text maxlength=40 "
+                           "required placeholder='for example: deploy script'>")
+                   + field("tk_days", "Expires", "<select id=tk_days name=token_days><option value=30>in 30 days"
+                           "</option><option value=90 selected>in 90 days</option><option value=365>in a year</option>"
+                           "<option value=0>never</option></select>")
+                   + "<fieldset><legend>It can</legend><label class='check sm'><input type=checkbox checked disabled>"
+                   "read status, logins, bridges and changes</label><label class='check sm'><input type=checkbox "
+                   "name=scope_logins value=1>change logins (add, new passwords, remove)</label><label class='check sm'>"
+                   "<input type=checkbox name=scope_bridges value=1>change bridges (each change restarts your broker)"
+                   "</label></fieldset></div>"
                    "<p class=muted>A token works like a password for your broker. Keep it on your servers, never in "
                    "a web page or an app others can download. Using the API means accepting the "
                    f"<a href='{e(config.PUBLIC_BASE)}/patreon/terms' target=_blank>Terms of Use</a>.</p>"
-                   "<button type=submit>Make token</button></form></details>")
+                   "<button type=submit class=btn>Make token</button></form></details>")
     out.append("</section>")
     return "".join(out)
 
@@ -503,6 +657,7 @@ ACTION_TEXT = {"broker.create": "Broker created", "broker.name": "Address set", 
                "token.revoke": "API token revoked", "bridge.refused": "Bridge not saved", "broker.stop": "Broker stopped",
                "broker.start": "Broker started", "broker.delete": "Broker deleted", "api.off": "API turned off",
                "api.on": "API turned on"}
+SOURCE_TEXT = {"page": "This page", "admin": "MaQiaTTo"}
 
 
 def changes_block(b):
@@ -511,51 +666,82 @@ def changes_block(b):
         return ""
     names = {str(r["id"]): r["name"] for r in store.query("SELECT id, name FROM api_tokens WHERE broker_id=%s",
                                                            (b["id"],))}
-    out = ["<section class=card><h2>Recent changes</h2><div class=scroll><table><tr><th>When (UTC)</th>"
-           "<th>From</th><th>What</th><th>Result</th></tr>"]
+    out = []
     for r in rows:
         src = r["source"]
-        if src.startswith("api:"):
-            src = f"API ({names.get(src[4:], 'token')})"
+        src = f"API ({names.get(src[4:], 'token')})" if src.startswith("api:") else SOURCE_TEXT.get(src, src)
         what = ACTION_TEXT.get(r["action"], r["action"]) + (f": {r['target']}" if r["target"] else "")
         ok = r["result"] == "ok"
-        out.append(f"<tr><td>{e(r['at'].strftime('%Y-%m-%d %H:%M'))}</td><td>{e(src)}<br><span class=muted>"
-                   f"{e(r['ip'] or '')}</span></td><td>{e(what)}</td><td class={'ok' if ok else 'bad'}>"
-                   f"{e('done' if ok else r['result'])}</td></tr>")
-    return "".join(out) + "</table></div></section>"
+        out.append(f"<tr><td>{e(r['at'].strftime('%Y-%m-%d %H:%M'))}</td><td>{e(src)}"
+                   + (f"<br><small>{e(r['ip'])}</small>" if r["ip"] else "")
+                   + f"</td><td>{e(what)}</td><td><b class={'ok' if ok else 'bad'}>"
+                   f"{e('done' if ok else r['result'])}</b></td></tr>")
+    return ("<section class=card><h2>Recent changes</h2>"
+            + table([("When (UTC)", 22), ("From", 24), ("What", 38), ("Result", 16)], "".join(out), 560)
+            + "</section>")
 
 
 def info_page(title, body):
     return page_html(title, f"<h1>{e(title)}</h1><section class=card>{body}</section>")
 
 
-def tiers_list():
+# The tier cards of the welcome page (design screen 5); the same tiers and wording as maqiatto.com's plans.
+TIER_POINTS = {
+    "benefits": ["Topics without the email prefix on maqiatto.com", "Wildcards + and #"],
+    "privileges": ["Your own private MQTT broker, only your logins", "Your address &lt;name&gt;.maqiatto.com, Secure "
+                   "WebSocket on 443", "Bridges to AWS IoT, HiveMQ Cloud, your servers", "HTTP API and nightly backups"],
+    "independence": ["Everything in Privileges", "No limits on connections or API use",
+                     "A dedicated server of your own when it is ready"]}
+
+
+def tier_cards():
     paid = sorted((t for t in service.tiers().values() if t["amount_cents"] > 0), key=lambda t: t["amount_cents"])
-    lines = mailer._tier_lines({t["id"]: t for t in paid})
-    return ("<div class=plans>" + "".join(f"<div class=plan><span class='badge tier'>{e(t)}</span>"
-                                          f"<p class=price><b>{e(p)}</b> /month</p><p>{e(x)}</p></div>"
-                                          for t, p, x in lines) + "</div>")
+    join = e(config.PATREON_PAGE + "/membership")
+    cards = []
+    for t in paid:
+        if t["amount_cents"] <= mailer.BENEFITS_MAX_CENTS:
+            kind = "benefits"
+        elif config.plan_limits(t["id"]).get("api_per_min") == 0:
+            kind = "independence"
+        else:
+            kind = "privileges"
+        top = kind == "privileges"
+        cards.append(f"<div class='plan{' featured' if top else ''}'><div class=head><h3>{e(t['title'])}</h3>"
+                     + ("<span class=tag>Own broker</span>" if top else "") + "</div>"
+                     f"<p class=price>{e(money(t['amount_cents']))}<small> / month</small></p><ul>"
+                     + "".join(f"<li>{x}</li>" for x in TIER_POINTS[kind]) + "</ul>"
+                     f"<a class='go{' primary' if top else ''}' href='{join}'>Join on Patreon</a></div>")
+    return "<div class=plans>" + "".join(cards) + "</div>"
+
+
+def welcome_page(name, lead):
+    """Signed in with Patreon without a paid membership (design screen 5)."""
+    hi = f"Hi {name}" if name else "Hi"
+    return page_html("Welcome to MaQiaTTo", (
+        f"<div class=hello><span class=avatar aria-hidden=true>{e((name or 'M')[:1].upper())}</span><div>"
+        f"<h1>{e(hi)}</h1><p>{lead}</p></div></div>"
+        "<section class=freebox><div><h2>Just need a broker? It's free.</h2><p>The public broker on maqiatto.com needs "
+        "no membership. Create an account with your email and connect in a minute.</p></div>"
+        "<a class=ghost href='https://maqiatto.com/signup'>Create a free account</a></section>"
+        "<section class=tiers><h2>Or support MaQiaTTo and get more</h2>" + tier_cards() + "</section>"
+        "<div class=again><span>Just joined? Your membership can take a minute to reach us.</span>"
+        f"<a href='{e(config.PUBLIC_BASE)}/patreon/login'>Check again</a></div>"), main="wel")
 
 
 def signed_in_page(result):
     """After Sign in with Patreon, for someone without a private page."""
     m = result["member"]
-    name = result["first_name"] or ((m or {}).get("full_name") or "").split(" ")[0] or "there"
-    join = f"<a class=button href='{e(config.PATREON_PAGE)}/membership'>See the tiers on Patreon</a>"
+    name = result["first_name"] or ((m or {}).get("full_name") or "").split(" ")[0]
     if not m:
-        return info_page(f"Hi {name}", "<p>You're not a member of MaQiaTTo on Patreon yet. You don't need to be one "
-                         "for the free public broker: an email address is enough. Members of the paid tiers get "
-                         "more:</p>" + tiers_list() + "<div class=actions>" + join +
-                         "<a class='button ghost' href='https://maqiatto.com/signup'>Create a free account</a></div>")
+        return welcome_page(name, "You're signed in with Patreon, but you're not a member of MaQiaTTo yet. "
+                                  "Two ways to go from here:")
     if m["patron_status"] == "active_patron":
-        return info_page(f"Hi {name}", "<p>Your membership is active, but your page isn't ready yet. Please try again "
-                         "in a few minutes, or message us on Patreon.</p>")
+        return info_page(f"Hi {name or 'there'}", "<p>Your membership is active, but your page isn't ready yet. "
+                         "Please try again in a few minutes, or message us on Patreon.</p>")
     if m["patron_status"] in ("former_patron", "declined_patron"):
-        return info_page(f"Hi {name}", "<p>Your paid membership has ended. Join a paid tier again to get your page "
-                         "back:</p>" + tiers_list() + join)
-    return info_page(f"Hi {name}", "<p>Thanks for following MaQiaTTo! The free public broker at "
-                     "<a href='https://maqiatto.com'>maqiatto.com</a> is yours to use. For more, the paid tiers "
-                     "give you:</p>" + tiers_list() + join)
+        return welcome_page(name, "Your paid membership has ended. Join a paid tier again to get your page back, "
+                                  "or use the free broker:")
+    return welcome_page(name, "Thanks for following MaQiaTTo on Patreon! Two ways to go from here:")
 
 
 # Where br5's /signup and /register lead: accounts there come only with a Patreon membership.
@@ -564,16 +750,16 @@ def join_page():
     titles = [t["title"] for i, t in sorted(service.tiers().items(), key=lambda x: x[1]["amount_cents"])
               if i in config.private_plans()] or ["Supporters with Privileges"]
     return page_html("MaQiaTTo paid broker", (
-    "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
-    "<section class=card><p>Members of the " + " and ".join(f"<b>{e(t)}</b>" for t in titles) +
-    " tiers get their own MQTT broker.</p><ol>"
-    "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
-    "<li>Then sign in here with Patreon to set up your own broker.</li></ol>"
-    "<p>Already a member? Sign in with your Patreon account:</p>" + SIGN_IN +
-    "<p>Already have an account on br5.maqiatto.com? <a href='https://br5.maqiatto.com/login'>Log in</a>.</p>"
-    "</section>"
-    "<p class=muted>Looking for the free public broker? Sign up at "
-    "<a href='https://maqiatto.com/signup'>maqiatto.com</a>.</p>"))
+        "<h1>Accounts on br5.maqiatto.com come with a Patreon membership</h1>"
+        "<section class=card><p>Members of the " + " and ".join(f"<b>{e(t)}</b>" for t in titles) +
+        " tiers get their own MQTT broker.</p><ol>"
+        "<li>Join one of these tiers on <a href='https://www.patreon.com/maqiatto'>patreon.com/maqiatto</a>.</li>"
+        "<li>Then sign in here with Patreon to set up your own broker.</li></ol>"
+        "<p>Already a member? Sign in with your Patreon account:</p>" + SIGN_IN +
+        "<p>Already have an account on br5.maqiatto.com? <a href='https://br5.maqiatto.com/login'>Log in</a>.</p>"
+        "</section>"
+        "<p class=muted>Looking for the free public broker? Sign up at "
+        "<a href='https://maqiatto.com/signup'>maqiatto.com</a>.</p>"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -615,9 +801,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
-                         + ("script-src 'unsafe-inline'; " if scripts else "")
-                         + "form-action 'self'; frame-ancestors 'none'")
+        # Fonts come from the website (same site); the theme script is allowed by its hash. The admin page's
+        # inline handlers need 'unsafe-inline' (a hash next to it would switch it off).
+        script = "'unsafe-inline'" if scripts else THEME_HASH
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; "
+                         f"script-src {script}; form-action 'self'; frame-ancestors 'none'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -817,7 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "Mails about a paid membership you start later still reach you.</p>"))
         self.send(200, info_page("Unsubscribe", "<p>Stop getting invitation mails from MaQiaTTo?</p>"
                                  f"<form method=post action='/patreon/unsubscribe?{e(urllib.parse.urlencode({'m': m, 's': s}))}'>"
-                                 "<button type=submit>Unsubscribe</button></form>"))
+                                 "<button type=submit class=btn>Unsubscribe</button></form>"))
 
     def admin_mail(self, f):
         """-> error text or None"""
@@ -920,74 +1108,84 @@ class Handler(BaseHTTPRequestHandler):
 
         status = STATUS_TEXT.get(p["patron_status"], p["patron_status"])
         cls = {"Active": "ok", "Payment declined": "bad"}.get(status, "warn")
-        name = (p["full_name"] or "").split(" ")[0] or "there"
-        body = [f"<div class=hero><h1>Hi {e(name)}</h1>" + (badge(tier["title"], "tier") if tier else "")
-                + badge(status, cls) + "</div>"
-                f"<p class=muted>Your private MaQiaTTo page. Please don't share this link. To come back later, "
-                f"<a href='/patreon/login'>sign in with Patreon</a>.</p>"]
-        member = [("Tier", f"{e(tier['title'])}<br><small>{e(money(tier['amount_cents']))}/month</small>"
-                   if tier else "-"), ("Membership", e(status))]
-        if p["next_charge_date"] and p["patron_status"] == "active_patron":
-            member.append(("Next billing", e(date(p["next_charge_date"]))))
-        body.append(stats(member) + pledge_notice(p))
-        own = broker or (active and plan and not found["site"])
-        body.append("<section class=card>" + ("" if broker else "<h2>" + ("Your broker" if own else
-                                                                          "Your broker account") + "</h2>"))
+        name = (p["full_name"] or "").split(" ")[0]
+        pill = f"<span class='pill brew'>{e(tier['title'])}</span>" if tier else ""
+        who = f"<span class=who>Signed in with Patreon{' as ' + e(name) if name else ''}</span>"
+        notices = ""
         if p["patron_status"] == "declined_patron":
-            body.append("<div class='note bad'>Your last Patreon payment was declined. Please update your "
-                        "payment method on Patreon to keep your access.</div>")
+            notices += msg("Your last Patreon payment was declined. Please update your payment method on Patreon "
+                           "to keep your access.", "bad")
+        elif p["patron_status"] == "former_patron":
+            notices += msg("Your paid membership has ended.", "warn")
+        notices += pledge_notice(p)
+        body = []
         if broker:
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
                                      brokers.has_names(p["tier_id"]),
-                                     form if action == "broker-bridge-save" and broker_error else None))
-        elif found["site"] and found["broker_user"]:
-            body.append(account_block(tenant, found["broker_user"], email,
-                                      perk=on_perk_tenant and has_perk and perk_user.lower() == found["broker_user"].lower()))
-        elif found["site"]:
-            body.append(f"<p>You already have a website account. Log in at "
-                        f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
-                        f"</a> to set up your broker login.</p>")
-        elif active and plan:
-            body.append(create_broker_form(broker_error, form if action == "broker-create" else None,
-                                           brokers.has_names(p["tier_id"])))
-        elif active:
-            t = config.TENANTS[tenant]
-            body.append(
-                f"<p>Create your account on the <b>{e(t['label'])}</b> (<code>{e(t['broker_host'])}</code>). "
-                f"The email and password log you in to the website and to the broker.</p>"
-                + (f"<div class='note bad'>{e(message)}</div>" if message else "") +
-                f"<form method=post><label for=email>Email</label><input id=email name=email type=email "
-                f"required maxlength=200 value='{e(((form or {}).get('email') if action == 'create' else None) or p['email'] or '')}'>"
-                f"<label for=password>Password</label><input id=password name=password type=password "
-                f"required minlength=8 maxlength=128 autocomplete=new-password>"
-                f"<label for=password2>Repeat password</label><input id=password2 name=password2 "
-                f"type=password required minlength=8 maxlength=128 autocomplete=new-password>"
-                f"<button type=submit>Create my account</button></form>")
-            if on_perk_tenant and perk_ok:
-                body.append(f"<h2 style='margin-top:22px'>Already have an account on {e(t['broker_host'])}?</h2>"
-                            f"<p>If it uses a different email, link it instead, and it gets the patron perk: "
-                            f"topics without the email prefix.</p>" + link_form(link_message, (form or {}).get("email")
-                                                                              if action == "link" else ""))
-        else:
-            body.append("<p>Your membership is not active, so no new account can be created here.</p>")
-        body.append("</section>")
-        if broker and api.has_api(p["tier_id"]):
-            body.append(api_block(broker, p, manage, new_token, api_error))
-        if broker:
+                                     form if action == "broker-bridge-save" and broker_error else None, notices))
+            if api.has_api(p["tier_id"]):
+                body.append(api_block(broker, p, manage, new_token, api_error))
             body.append(changes_block(broker))
+        else:
+            body.append(f"<div class=pagehead><div><h1>Hi {e(name or 'there')}</h1><p>Your MaQiaTTo membership"
+                        f"</p></div><span class='status {cls}'>{e(status)}</span></div>" + notices)
+            member = [("Tier", f"{e(tier['title'])}<br><small>{e(money(tier['amount_cents']))}/month</small>"
+                       if tier else "-"), ("Membership", e(status))]
+            if p["next_charge_date"] and p["patron_status"] == "active_patron":
+                member.append(("Next billing", e(date(p["next_charge_date"]))))
+            body.append(tiles(member))
+            own = active and plan and not found["site"]
+            card = ["<section class=card><h2>" + ("Your broker" if own else "Your broker account") + "</h2>"]
+            if found["site"] and found["broker_user"]:
+                card.append(account_block(tenant, found["broker_user"], email, perk=on_perk_tenant and has_perk
+                                          and perk_user.lower() == found["broker_user"].lower()))
+            elif found["site"]:
+                card.append(f"<p>You already have a website account. Log in at "
+                            f"<a href='{e(config.TENANTS[tenant]['site'])}/login'>{e(config.TENANTS[tenant]['site'])}"
+                            f"</a> to set up your broker login.</p>")
+            elif active and plan:
+                card.append(create_broker_form(broker_error, form if action == "broker-create" else None,
+                                               brokers.has_names(p["tier_id"])))
+            elif active:
+                t = config.TENANTS[tenant]
+                value = ((form or {}).get("email") if action == "create" else None) or p["email"] or ""
+                card.append(
+                    f"<p>Create your account on the <b>{e(t['label'])}</b> (<code>{e(t['broker_host'])}</code>). "
+                    f"The email and password log you in to the website and to the broker.</p>"
+                    + (msg(e(message), "bad") if message else "")
+                    + "<form method=post><div class=fields>"
+                    + field("email", "Email", f"<input id=email name=email type=email required maxlength=200 "
+                            f"value='{e(value)}'>")
+                    + field("password", "Password", "<input id=password name=password type=password required "
+                            "minlength=8 maxlength=128 autocomplete=new-password>")
+                    + field("password2", "Repeat password", "<input id=password2 name=password2 type=password "
+                            "required minlength=8 maxlength=128 autocomplete=new-password>")
+                    + "<button type=submit class=btn>Create my account</button></div></form>")
+                if on_perk_tenant and perk_ok:
+                    card.append("</section><section class=card>"
+                                f"<h2>Already have an account on {e(t['broker_host'])}?</h2>"
+                                f"<p>If it uses a different email, link it instead, and it gets the patron perk: "
+                                f"topics without the email prefix.</p>"
+                                + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
+            else:
+                card.append("<p>Your membership is not active, so no new account can be created here.</p>")
+            body.append("".join(card) + "</section>")
         if perk_ok and not on_perk_tenant:
             site = config.TENANTS[service.PERK_TENANT]["site"]
             body.append(f"<section class=card><h2>Bonus on the free broker ({e(site[8:])})</h2>")
             if has_perk:
                 body.append(f"<p class=ok>Topic prefix not needed for your account <code>{e(perk_user)}</code> "
-                            f"there.</p><p>{PERK_TEXT}</p><p class=muted>Manage topics on its "
-                            f"<a href='{e(site)}/configure'>Broker Configuration</a> page.</p>")
+                            f"there.</p><p>{PERK_TEXT}</p><p class=muted>Manage topics on your "
+                            f"<a href='{e(site)}/configure'>dashboard</a> there.</p>")
             else:
                 body.append(f"<p>If you also use the free broker, link your account there and you can use "
                             f"topics without the email prefix.</p>"
                             + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
             body.append("</section>")
-        self.send(200, page_html("Your MaQiaTTo membership", "".join(body)))
+        body.append("<p class=muted><small>This page's address is private: please don't share it. To come back "
+                    "later, <a href='/patreon/login'>sign in with Patreon</a>.</small></p>")
+        self.send(200, page_html("Your MaQiaTTo membership", "".join(body), main="", head=pill, right=who,
+                                 foot="patron"))
 
     def token_action(self, p, broker, manage, action, form):
         """-> (new token or None, error or None)"""
@@ -1112,14 +1310,15 @@ class Handler(BaseHTTPRequestHandler):
         counts = store.query("SELECT patron_status s, COUNT(*) n FROM patrons WHERE deleted=0 GROUP BY 1")
         n = {c["s"]: c["n"] for c in counts}
         n_brokers = store.query("SELECT COUNT(*) n FROM brokers WHERE state<>'deleted'")[0]["n"]
-        out = ["<div class=hero><h1>MaQiaTTo patrons</h1><form method=post action=/patreon/admin/sync>"
-               "<button class=small>Sync now</button></form></div>",
-               stats([("Paying", str(n.get("active_patron", 0))), ("Payment declined", str(n.get("declined_patron", 0))),
-                      ("Free followers", str(n.get(None, 0))), ("Former", str(n.get("former_patron", 0))),
-                      ("Private brokers", str(n_brokers))]),
+        big = lambda v: f"<span class=big>{v}</span>"  # noqa: E731
+        out = ["<div class=pagehead><h1>MaQiaTTo patrons</h1><form method=post action=/patreon/admin/sync>"
+               "<button class='btn sm secondary'>Sync now</button></form></div>",
+               tiles([("Paying", big(n.get("active_patron", 0))), ("Payment declined", big(n.get("declined_patron", 0))),
+                      ("Free followers", big(n.get(None, 0))), ("Former", big(n.get("former_patron", 0))),
+                      ("Private brokers", big(n_brokers))]),
                f"<p class=muted>Last full sync: {e(store.get_setting('last_sync', 'never'))} &middot; "
                f"Webhook: {hook_text}</p>",
-               "<section class=card><h2>Paying patrons and their pages</h2><div class=scroll><table>"
+               "<section class=card><h2>Paying patrons and their pages</h2><div class=tablebox><table>"
                "<tr><th>Patron</th><th>Tier now</th><th>Next period</th><th>Status</th><th>Accounts</th>"
                "<th>Private page</th></tr>"]
         for r in rows:
@@ -1150,12 +1349,12 @@ class Handler(BaseHTTPRequestHandler):
                 url = f"{config.PUBLIC_BASE}/p/{r['token']}"
                 state = ("account created " + date(r["account_created_at"]) if r["account_created_at"] else
                          "opened " + date(r["last_viewed_at"]) if r["last_viewed_at"] else "not opened yet")
-                page = (f"<input class=link type=text readonly value='{e(url)}' onclick='this.select()'>"
+                page = (f"<input class=link type=text readonly value='{e(url)}' data-select>"
                         f"<br><span class=muted>{e(r['page_tenant'])} &middot; {e(state)}</span>"
                         f"<form method=post action=/patreon/admin/newlink "
                         f"onsubmit=\"return confirm('Replace this link? The old one stops working.')\">"
                         f"<input type=hidden name=member_id value='{e(r['member_id'])}'>"
-                        f"<button class=small>New link</button></form>")
+                        f"<button class='btn sm secondary'>New link</button></form>")
             status = STATUS_TEXT.get(r["patron_status"], r["patron_status"])
             out.append(
                 f"<tr><td>{e(r['full_name'])}<br><span class=muted>{e(r['email'])}</span><br>"
@@ -1168,14 +1367,14 @@ class Handler(BaseHTTPRequestHandler):
         out.append(_admin_mail())
         events = store.query("SELECT ev.received_at, ev.event, ev.signature_ok, ev.processed, p.full_name "
                              "FROM events ev LEFT JOIN patrons p USING (member_id) ORDER BY ev.id DESC LIMIT 15")
-        out.append("<section class=card><h2>Latest Patreon notifications</h2><div class=scroll><table>"
+        out.append("<section class=card><h2>Latest Patreon notifications</h2><div class=tablebox><table>"
                    "<tr><th>Received (UTC)</th><th>Event</th><th>Patron</th><th>Signature</th><th>Processed</th></tr>")
         for ev in events:
             out.append(f"<tr><td>{e(ev['received_at'])}</td><td>{e(ev['event'])}</td><td>{e(ev['full_name'])}</td>"
                        f"<td>{'ok' if ev['signature_ok'] else '<span class=bad>bad</span>'}</td>"
                        f"<td>{'yes' if ev['processed'] else 'no'}</td></tr>")
         out.append("</table></div></section>")
-        return page_html("MaQiaTTo patrons", "".join(out), wide=True)
+        return page_html("MaQiaTTo patrons", "".join(out), wide=True, head="<span class='pill accent'>Admin</span>")
 
 
 def _admin_brokers(known):
@@ -1190,7 +1389,7 @@ def _admin_brokers(known):
            "(the patron keeps the page).</p>"]
     if not rows:
         return "".join(out) + "<p>None yet.</p></section>"
-    out.append("<div class=scroll><table><tr><th>#</th><th>Patron</th><th>Name</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
+    out.append("<div class=tablebox><table><tr><th>#</th><th>Patron</th><th>Name</th><th>Ports</th><th>Limits</th><th>Wanted</th>"
                "<th>On the host</th><th>Logins</th><th></th></tr>")
     for b in rows:
         ports = config.broker_ports(b["id"])
@@ -1205,7 +1404,7 @@ def _admin_brokers(known):
             f"<form method=post action=/patreon/admin/broker style='display:inline'"
             + (" onsubmit=\"return confirm('Delete this broker and its stored messages?')\"" if op == "delete" else "")
             + f"><input type=hidden name=broker_id value='{b['id']}'><input type=hidden name=op value='{op}'>"
-            f"<button class=small>{label}</button></form> " for op, label in ops)
+            f"<button class='btn sm secondary'>{label}</button></form> " for op, label in ops)
         out.append(f"<tr><td>{b['id']}</td><td>{e(b['full_name'])}<br><span class=muted>{e(tier)} &middot; "
                    f"{e(STATUS_TEXT.get(b['patron_status'], b['patron_status']))}</span></td>"
                    f"<td>{e(brokers.fqdn(b['name'])) if b['name'] else '-'}"
@@ -1229,11 +1428,11 @@ def _admin_mail():
     optouts = store.query("SELECT COUNT(*) n FROM mail_optout")[0]["n"]
     test_to = store.get_setting("mail_test_to", "")
 
-    def post(fields, label, confirm=None, cls="small"):
+    def post(fields, label, confirm=None, cls="btn sm secondary"):
         hidden = "".join(f"<input type=hidden name={k} value='{e(v)}'>" for k, v in fields.items())
         conf = f" onsubmit=\"return confirm('{e(confirm)}')\"" if confirm else ""
         return (f"<form method=post action=/patreon/admin/mail style='display:inline'{conf}>{hidden}"
-                f"<button class={cls}>{e(label)}</button></form> ")
+                f"<button class='{cls}'>{e(label)}</button></form> ")
 
     out = ["<section class=card><h2>Mail (Amazon SES)</h2>",
            f"<p>SMTP: {'<span class=ok>' + e(config.SES_SMTP_HOST) + '</span>' if config.SES_SMTP_HOST else '<span class=bad>not set</span>'}"
@@ -1246,8 +1445,8 @@ def _admin_mail():
            + "</p>"
            "<form method=post action=/patreon/admin/mail class=inline style='max-width:520px'>"
            "<input type=hidden name=op value=testto><input name=to type=email placeholder='test address' "
-           f"value='{e(test_to)}'><button class=small>Save test address</button></form>",
-           "<div class=scroll><table><tr><th>Mail</th><th>Sent</th><th>Test</th><th>Failed</th><th>Skipped</th>"
+           f"value='{e(test_to)}'><button class='btn sm secondary'>Save test address</button></form>",
+           "<div class=tablebox><table><tr><th>Mail</th><th>Sent</th><th>Test</th><th>Failed</th><th>Skipped</th>"
            "<th>Existing members</th><th></th></tr>"]
     for kind in mailer.KINDS:
         c = counts.get(kind, {})
@@ -1282,13 +1481,13 @@ def api_docs_page():
             ("GET", "/v1/audit?limit=100", "read", "Recent changes from your page and the API")]
     table = "".join(f"<tr><td><code>{m}</code></td><td><code>{p}</code></td><td>{s}</td><td>{d}</td></tr>"
                     for m, p, s, d in rows)
-    body = f"""<h1>MaQiaTTo API</h1><p class=muted>For patrons with a private broker. Base URL: <code>{base}/v1/</code></p>
+    body = f"""<h1>MaQiaTTo API</h1><p class=lead>For patrons with a private broker. Base URL: <code>{base}/v1/</code></p>
 <section class=card><h2>Authentication</h2><p>Make a token on your MaQiaTTo page (<a href='{e(config.PUBLIC_BASE)}/patreon/login'>sign in
 with Patreon</a>), and send it with every request:</p><pre>curl -H "Authorization: Bearer mqa_..." {base}/v1/broker</pre>
 <p>A token belongs to one broker and has scopes: <b>read</b> (always), <b>logins</b>, <b>bridges</b>. Revoke it on your page
 at any time. HTTPS only; plain HTTP is refused. Keep tokens on your servers: the API doesn't answer browsers on other sites
 (no CORS).</p></section>
-<section class=card><h2>Endpoints</h2><div class=scroll><table><tr><th>Method</th><th>Path</th><th>Scope</th><th>Body &rarr; answer</th></tr>
+<section class=card><h2>Endpoints</h2><div class=tablebox><table><tr><th>Method</th><th>Path</th><th>Scope</th><th>Body &rarr; answer</th></tr>
 {table}</table></div></section>
 <section class=card><h2>Examples</h2><pre>curl -X POST {base}/v1/broker/logins -H "Authorization: Bearer $TOKEN" \\
   -H "Content-Type: application/json" -d '{{"username": "sensor-12", "password": "a long secret"}}'
