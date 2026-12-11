@@ -10,9 +10,6 @@ services:
     environment:
       # The main site (patron pages, sign-in, terms, links in mails). br5 redirects its old links there.
       PUBLIC_BASE: https://maqiatto.com
-      # The redirect URI registered in the Patreon client. Once https://maqiatto.com/patreon/oauth/callback
-      # is added there too, remove this line and sign-in stays on maqiatto.com.
-      OAUTH_REDIRECT: https://br5.maqiatto.com/patreon/oauth/callback
       SYNC_HOURS: "6"
       # Patreon tier id -> tenant whose broker that tier uses.
       # 4722388 Benefits ($3.30) -> public broker (no topic prefix). 4722389 Privileges ($9.90) and

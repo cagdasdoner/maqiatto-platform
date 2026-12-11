@@ -84,11 +84,10 @@ don't compare it with tier prices.
 
 ### Sign in with Patreon
 Patrons and followers open `https://maqiatto.com/patreon/login` instead of keeping their page link.
-- OAuth 2 with the same Patreon client (scope `identity` only). `OAUTH_REDIRECT` (control/compose.yml) is
-  the redirect URI registered in the client's settings, now `https://br5.maqiatto.com/patreon/oauth/callback`.
-  Sign-in starts on that URI's host (`/patreon/login` elsewhere redirects there) and ends on the patron's
-  page on maqiatto.com. After `https://maqiatto.com/patreon/oauth/callback` is added at Patreon, drop
-  `OAUTH_REDIRECT` and everything stays on maqiatto.com. A random
+- OAuth 2 with the same Patreon client (scope `identity` only). The redirect URI is
+  `https://maqiatto.com/patreon/oauth/callback` (registered in the client's settings, next to the older
+  br5 one). `OAUTH_REDIRECT` in control/compose.yml can override it; sign-in starts on that URI's host
+  (`/patreon/login` elsewhere, e.g. on br5, redirects there) and ends on the patron's page. A random
   `state` in a short-lived cookie (`mq_oauth`, path `/patreon/oauth`, HttpOnly, Secure, SameSite=Lax)
   must match, or the callback answers 400.
 - The callback reads the user's id and memberships of our campaign, refreshes those members from the
