@@ -180,7 +180,7 @@ def _tier_lines(tiers):
             perks[t["id"]] = "topics without the email prefix on the free broker maqiatto.com"
         elif config.plan_limits(t["id"]).get("api_per_min") == 0:
             perks[t["id"]] = ("everything in the tier below, with no limits on connections or API use, "
-                              "and a dedicated server of your own, in the location you choose, as soon as it is ready")
+                              "and a dedicated server of your own, in the location you choose")
         else:
             perks[t["id"]] = ("your own private MQTT broker: only your logins connect to it, your own address "
                               "<name>.maqiatto.com with Secure WebSocket on port 443, bridges to other brokers "

@@ -759,8 +759,7 @@ TIER_POINTS = {
                    "HTTP API for your scripts, nightly backups"],
     "independence": ["Everything in the tier below", "No limits on logins, connections or API use"]}
 # Under the independence tier's points, highlighted.
-SERVER_HL = ("<p class=hl><b>A dedicated server of your own, in the location you choose</b>"
-             "<span>Coming soon. Until then, a private broker with no limits.</span></p>")
+SERVER_HL = "<p class=hl><b>A dedicated server of your own, in the location you choose</b></p>"
 
 
 def tier_cards():
