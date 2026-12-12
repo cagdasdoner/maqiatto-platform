@@ -52,6 +52,8 @@ const assetVersion = crypto.createHash('sha1')
   .update(fs.readFileSync(path.join(__dirname, 'public/css/webclient.css')))
   .digest('hex').slice(0, 10);
 const showBrokerStats = process.env.SHOW_BROKER_STATS !== 'no';
+// Google Analytics 4 Measurement ID ("G-..."); analytics stays off when it is unset or malformed.
+const gaId = /^G-[A-Z0-9]{4,20}$/.test(process.env.GA_MEASUREMENT_ID || '') ? process.env.GA_MEASUREMENT_ID : '';
 
 /**
  * Controllers (route handlers).
@@ -135,6 +137,8 @@ app.use((req, res, next) => {
   res.locals.dedicated = process.env.RUN_DEDICATED === 'yes';
   res.locals.brokerUp = monitorController.brokerUp();
   res.locals.path = req.path;
+  // Password reset links carry a secret token in the path; keep them away from analytics.
+  res.locals.gaId = req.path.startsWith('/reset/') ? '' : gaId;
   next();
 });
 app.use((req, res, next) => {

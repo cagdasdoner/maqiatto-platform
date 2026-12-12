@@ -45,6 +45,7 @@ services:
       RUN_DEDICATED: ${RUN_DEDICATED}
       SHOW_SIGNUP: ${SHOW_SIGNUP:-yes}
       SHOW_BROKER_STATS: ${SHOW_BROKER_STATS:-yes}
+      GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
       MQTT_DB_HOST: mariadb
       MQTT_DB: ${MQTT_DB}
       MQTT_DB_USER: ${TENANT}_app
