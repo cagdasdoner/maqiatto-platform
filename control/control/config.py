@@ -89,6 +89,16 @@ def name_tiers():
     return {t.strip() for t in os.environ.get("NAME_TIERS", "").split(",") if t.strip()}
 
 
+def server_tiers():
+    """SERVER_TIERS=5176328: tiers whose patrons can have a dedicated server (control/servers.py)."""
+    return {t.strip() for t in os.environ.get("SERVER_TIERS", "").split(",") if t.strip()}
+
+
+# True once scripts/servers.py creates servers by itself; until then the admin sets them up by hand
+# and the patron page says it takes up to a business day.
+SERVERS_AUTOMATED = os.environ.get("SERVERS_AUTOMATED", "false").strip().lower() in ("true", "1", "yes", "on")
+
+
 def private_plans():
     """PRIVATE_PLANS=4722389:250:48,... -> {tier: (max connections per port, memory MB)}. The tiers
     listed here get a private broker instead of an account on the shared br5 broker."""

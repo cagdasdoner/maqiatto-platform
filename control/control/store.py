@@ -161,6 +161,39 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS mail_optout (
         member_id VARCHAR(64) PRIMARY KEY,
         at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""",
+    # Dedicated servers (control/control/servers.py, docs/independence.md).
+    # One row per broker that has (or asked for) a dedicated server. state is what should be
+    # (active/stopped/deleted); version goes up on every change. applied_* is written by the host
+    # (or the admin page while servers are set up by hand): applied_state is creating, running,
+    # moving, stopped, deleted or error.
+    """CREATE TABLE IF NOT EXISTS servers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        broker_id INT NOT NULL UNIQUE,
+        state VARCHAR(16) NOT NULL DEFAULT 'active',
+        region VARCHAR(32) NOT NULL,
+        size VARCHAR(32) NOT NULL,
+        mqtt_port INT NULL,
+        mqtts_port INT NULL,
+        ws_port INT NULL,
+        wss_port INT NULL,
+        allow_from TEXT NULL,
+        snapshot_hour TINYINT NOT NULL DEFAULT 3,
+        message_mb INT NOT NULL DEFAULT 1,
+        queued_messages INT NOT NULL DEFAULT 1000,
+        retain TINYINT(1) NOT NULL DEFAULT 1,
+        version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        region_set_at DATETIME NULL,
+        applied_version INT NULL,
+        applied_state VARCHAR(16) NULL,
+        applied_region VARCHAR(32) NULL,
+        applied_at DATETIME NULL,
+        apply_error VARCHAR(500) NULL,
+        public_ip VARCHAR(45) NULL,
+        snapshot_at DATETIME NULL)""",
+    # Per-login topic permissions, used on dedicated servers (mosquitto acl_file). JSON
+    # [{"topic", "access": read|write|readwrite}]; NULL = every topic.
+    "ALTER TABLE broker_users ADD COLUMN IF NOT EXISTS topics TEXT NULL",
 ]
 
 

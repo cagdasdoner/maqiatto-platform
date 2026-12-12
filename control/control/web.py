@@ -21,7 +21,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import accounts, api, brokers, config, mailer, oauth, patreon, service, store, terms
+from . import accounts, api, brokers, config, mailer, oauth, patreon, servers, service, store, terms
 
 log = logging.getLogger("web")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -716,12 +716,181 @@ def api_block(b, p, manage, new_token=None, error=""):
     return "".join(out)
 
 
+def _server_fields(values, form, name_needed=False):
+    """The dedicated server's settings, for the setup form and the 'Change settings' form. values: the
+    saved server (or None), form: what the patron sent last (shown again after an error)."""
+    v = dict(values or {})
+    if form:   # show what was sent, not the saved values
+        v.update({k: form.get(f"s_{k}") for k in ("region", "size", "snapshot", "message_mb", "queued")
+                  if form.get(f"s_{k}") is not None})
+        for key, _, _ in servers.LISTENERS:
+            v[f"{key}_port"] = (form.get(f"s_{key}_port") or "").strip() if form.get(f"s_{key}_on") == "1" else None
+        v["allow"] = [form.get("s_allow") or ""]
+        v["retain"] = form.get("s_retain") == "1"
+    elif not values:
+        v = {f"{k}_port": port for k, _, port in servers.LISTENERS}
+        v.update(snapshot_hour=3, message_mb=1, queued_messages=1000, retain=True, allow=[])
+    region = v.get("region") or ""
+    groups = []
+    allowed = servers.region_names()
+    for title, items in servers.REGIONS:
+        opts = "".join(f"<option value={code}{' selected' if code == region else ''}>{e(city)} ({code})</option>"
+                       for code, city in items if code in allowed)
+        if opts:
+            groups.append(f"<optgroup label='{e(title)}'>{opts}</optgroup>")
+    out = ["<div class=fields style='align-items:start'>",
+           field("s_region", "Location", "<select id=s_region name=s_region required>"
+                 + ("" if region else "<option value='' selected disabled>Choose where your server runs</option>")
+                 + "".join(groups) + "</select><small>Pick the one nearest to your devices.</small>")]
+    sizes = servers.size_codes()
+    size = v.get("size") or sizes[0]
+    if len(sizes) == 1:
+        label, spec = servers.SIZES[sizes[0]]
+        out.append(f"<div class=field><span class=l>Server</span><span>{e(label)}: {e(spec)}</span>"
+                   f"<input type=hidden name=s_size value={sizes[0]}></div>")
+    else:
+        out.append(field("s_size", "Server", "<select id=s_size name=s_size>" + "".join(
+            f"<option value={c}{' selected' if c == size else ''}>{e(servers.SIZES[c][0])}: {e(servers.SIZES[c][1])}"
+            f"{' (included)' if i == 0 else ''}</option>" for i, c in enumerate(sizes)) + "</select>"))
+    if name_needed:
+        out.append(name_input((form or {}).get("name"), "Your server's address", required=True))
+    out.append("</div><h3>Listeners</h3>")
+    rows = []
+    for key, label, default in servers.LISTENERS:
+        port = v.get(f"{key}_port")
+        rows.append(f"<tr><th scope=row>{e(label)}</th><td><label class='check sm'><input type=checkbox "
+                    f"name=s_{key}_on value=1{' checked' if port not in (None, '') else ''}> on</label></td>"
+                    f"<td><input name=s_{key}_port type=text inputmode=numeric maxlength=5 aria-label='{e(label)} port' "
+                    f"value='{e(port if port not in (None, '') else default)}'></td></tr>")
+    rows.append("<tr><th scope=row>Secure WebSocket on 443</th><td><span class=ok>always on</span></td>"
+                "<td><code>wss://&lt;address&gt;/mqtt</code></td></tr>")
+    out.append(table([("Listener", 40), ("", 20), ("Port", 40)], "".join(rows), 460))
+    out.append("<p class=muted>Ports 1024 to 65535, for example the standard 1883 and 8883. Ports 22, 80 and 443 are "
+               "used by the server itself. The TLS listeners use a Let's Encrypt certificate for your address.</p>")
+    allow = "\n".join(x for x in v.get("allow") or [] if x)
+    hour = str(v.get("snapshot", v.get("snapshot_hour", 3)))
+    hour = int(hour) if hour.isdigit() else 3
+    mb = str(v.get("message_mb") or 1)
+    queued = str(v.get("queued") or v.get("queued_messages") or 1000)
+    out.append("<div class=fields style='align-items:start'>"
+               + field("s_allow", "Who can connect", f"<textarea id=s_allow name=s_allow rows=3 "
+                       f"placeholder='Anyone (leave empty), or addresses and ranges, one a line: 81.2.69.142, "
+                       f"81.2.69.0/24'>{e(allow)}</textarea><small>Applies to every listener, 443 included. "
+                       f"At most {servers.MAX_ALLOW}.</small>")
+               + field("s_snapshot", "Daily snapshot", "<select id=s_snapshot name=s_snapshot>" + "".join(
+                   f"<option value={h}{' selected' if h == hour else ''}>{h:02d}:00 UTC</option>" for h in range(24))
+                   + "</select><small>A copy of the whole server, the last 7 kept.</small>")
+               + "</div><h3>Broker</h3><div class=fields style='align-items:start'>"
+               + field("s_message_mb", "Largest message", "<select id=s_message_mb name=s_message_mb>" + "".join(
+                   f"<option value={m}{' selected' if str(m) == mb else ''}>{m} MB</option>" for m in servers.MESSAGE_MB)
+                   + "</select>")
+               + field("s_queued", "Messages kept for an offline client", "<select id=s_queued name=s_queued>"
+                       + "".join(f"<option value={q}{' selected' if str(q) == queued else ''}>{q:,}</option>"
+                                 for q in servers.QUEUED) + "</select><small>For persistent sessions (QoS 1 and 2)."
+                       "</small>")
+               + "<fieldset><legend>Retained messages</legend><label class='check sm'><input type=checkbox "
+               f"name=s_retain value=1{' checked' if v.get('retain') else ''}>allow retained messages</label>"
+               "</fieldset></div>")
+    return "".join(out)
+
+
+def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
+    """The patron page's dedicated server card (tiers in SERVER_TIERS)."""
+    out = ["<section class=card id=server>"]
+    if not s:
+        out.append("<div class=between><h2>Your dedicated server</h2><span class='tag brew'>Included</span></div>"
+                   "<p>Your tier includes a server of your own, in the location you choose: its own IP address, "
+                   "nothing shared with anyone. It runs your broker with the same logins, bridges and address, and "
+                   "adds settings a shared host can't offer:</p><ul><li>the ports you choose, such as the standard "
+                   "1883 and 8883</li><li>topic permissions for each login</li><li>which IP addresses may connect"
+                   "</li><li>a daily snapshot of the whole server, the last 7 kept</li></ul>")
+        if error:
+            out.append(msg(e(error), "bad"))
+        if not manage:
+            out.append("<p class=muted>Your membership isn't active, so a server can't be requested now.</p>")
+            return "".join(out) + "</section>"
+        how = ("usually within 15 minutes" if servers.automated() else
+               "within 1 business day, and I get a message on Patreon when it's ready")
+        out.append("<details" + (" open" if form else "") + "><summary>Set up my server</summary>"
+                   "<form method=post class=stack><input type=hidden name=action value=server-request>"
+                   + _server_fields(None, form, name_needed=not b["name"])
+                   + "<label class=agree><input type=checkbox name=s_agree value=1 required><span>I understand how the "
+                   f"move works: my server is set up {e(how)}. My broker here keeps running until then; after that, "
+                   f"my address points to the server, so devices using it reconnect by themselves. Devices that use "
+                   f"{e(config.PRIVATE_HOST)} and its ports need the new address and ports.</span></label>"
+                   "<button type=submit class=btn>Request my server</button></form></details>")
+        return "".join(out) + "</section>"
+    text, cls = servers.status(s)
+    short, more = split_status(text)
+    out.append(f"<div class=between><h2>Your dedicated server</h2><span class='status {cls}'>{e(short)}</span></div>")
+    if more:
+        out.append(msg(e(cap(more)), cls))
+    if error:
+        out.append(msg(e(error), "bad"))
+    if ok:
+        out.append(msg(e(ok), "ok"))
+    host = brokers.fqdn(b["name"]) if b["name"] else "-"
+    label, spec = servers.SIZES.get(s["size"], (s["size"], ""))
+    region = servers.region_names().get(s["region"], s["region"])
+    moving = s["applied_region"] and s["applied_region"] != s["region"]
+    out.append(tiles([("Location", e(region) + (f"<br><small>moving from {e(s['applied_region'])}</small>"
+                                                 if moving else "")),
+                      ("Address", f"<code>{e(host)}</code>" + (f"<br><small>IP {e(s['public_ip'])}</small>"
+                                                               if s["public_ip"] else "")),
+                      ("Server", f"{e(label)}<br><small>{e(spec)}</small>"),
+                      ("Snapshots", f"Daily at {s['snapshot_hour']:02d}:00 UTC, last 7 kept"
+                                    + (f"<br><small>Last: {e(s['snapshot_at'].strftime('%d %b %H:%M'))} UTC</small>"
+                                       if s.get("snapshot_at") else ""))]))
+    rows = [(label_, f"<code>{e(host)}:{port}</code>" if port else "<span class=muted>off</span>")
+            for (key, label_, _), port in zip(servers.LISTENERS, servers.ports(s).values())]
+    rows.append(("Secure WebSocket on 443", f"<code>wss://{e(host)}/mqtt</code>"))
+    out.append(ports_table(rows))
+    out.append(f"<p class=muted>Who can connect: {e(', '.join(s['allow'])) if s['allow'] else 'anyone'}. Largest "
+               f"message {s['message_mb']} MB, up to {s['queued_messages']:,} messages kept for an offline client, "
+               f"retained messages {'allowed' if s['retain'] else 'off'}.</p>")
+    if manage:
+        out.append("<details" + (" open" if form and action == "server-change" else "") + "><summary>Change settings"
+                   "</summary><form method=post class=stack><input type=hidden name=action value=server-change>"
+                   + _server_fields(s, form if action == "server-change" else None)
+                   + ("<label class=agree><input type=checkbox name=s_move_ok value=1><span>If I change the location: "
+                      "the server moves there with its data, its IP address changes, and clients reconnect after a "
+                      f"few minutes. The location can change once every {servers.REGION_CHANGE_DAYS} days.</span>"
+                      "</label>" if s["applied_region"] else "")
+                   + "<p class=muted>A change of ports, addresses or broker settings restarts the broker; clients "
+                     "reconnect by themselves.</p><button type=submit class=btn>Save settings</button></form></details>")
+        out.append(topics_block(b, form if action == "server-topics" else None))
+    return "".join(out) + "</section>"
+
+
+def topics_block(b, form=None):
+    """Per-login topic permissions (used on the dedicated server)."""
+    rules = servers.login_topics(b["id"])
+    out = ["<h3>Topic permissions</h3><p class=muted>For each login, the topics it may use. Empty means every topic. "
+           "One rule a line: <code>read sensors/#</code>, <code>write commands/+</code> or "
+           "<code>readwrite home/#</code>.</p>"]
+    rows = []
+    for user, r in rules.items():
+        mine = form is not None and form.get("username") == user
+        text = form.get("s_topics") or "" if mine else servers.topics_text(r)
+        summary = (f"{len(r)} rule{'' if len(r) == 1 else 's'}" if r else "every topic")
+        rows.append(f"<tr><th scope=row>{e(user)}</th><td>{e(summary)}</td><td><details{' open' if mine else ''}>"
+                    f"<summary>Edit</summary><form method=post class=stack><input type=hidden name=action "
+                    f"value=server-topics><input type=hidden name=username value='{e(user)}'><textarea name=s_topics "
+                    f"rows=4 aria-label='Topics of {e(user)}' placeholder='readwrite #'>{e(text)}</textarea>"
+                    f"<button type=submit class='btn sm'>Save</button></form></details></td></tr>")
+    out.append(table([("Login", 30), ("Can use", 25), ("", 45)], "".join(rows), 520))
+    return "".join(out)
+
+
 ACTION_TEXT = {"broker.create": "Broker created", "broker.name": "Address set", "login.add": "Login added",
                "login.password": "Password changed", "login.remove": "Login removed", "bridge.add": "Bridge added",
                "bridge.change": "Bridge changed", "bridge.remove": "Bridge removed", "token.create": "API token made",
                "token.revoke": "API token revoked", "bridge.refused": "Bridge not saved", "broker.stop": "Broker stopped",
                "broker.start": "Broker started", "broker.delete": "Broker deleted", "api.off": "API turned off",
-               "api.on": "API turned on"}
+               "api.on": "API turned on", "server.request": "Dedicated server requested",
+               "server.change": "Server settings changed", "server.topics": "Topic permissions changed",
+               "server.refused": "Server settings not saved", "server.stop": "Server stopped",
+               "server.start": "Server started", "server.delete": "Server deleted"}
 SOURCE_TEXT = {"page": "This page", "admin": "MaQiaTTo"}
 
 
@@ -983,7 +1152,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.webhook()
             if path == "/patreon/unsubscribe":
                 return self.unsubscribe(True)
-            if path in ("/patreon/admin/sync", "/patreon/admin/newlink", "/patreon/admin/broker", "/patreon/admin/mail"):
+            if path in ("/patreon/admin/sync", "/patreon/admin/newlink", "/patreon/admin/broker", "/patreon/admin/mail",
+                        "/patreon/admin/server"):
                 if not self.admin_ok():
                     return
                 if not self.same_origin():
@@ -994,6 +1164,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(409, err, "text/plain")
                 elif path.endswith("/sync"):
                     service.jobs.put("sync")
+                elif path.endswith("/server"):
+                    err = self.admin_server(self.form())
+                    if err:
+                        return self.send(409, err, "text/plain")
                 elif path.endswith("/broker"):
                     f = self.form()
                     op, bid = f.get("op", ""), f.get("broker_id", "")
@@ -1076,6 +1250,27 @@ class Handler(BaseHTTPRequestHandler):
                                  f"<form method=post action='/patreon/unsubscribe?{e(urllib.parse.urlencode({'m': m, 's': s}))}'>"
                                  "<button type=submit class=btn>Unsubscribe</button></form>"))
 
+    def admin_server(self, f):
+        """Stop, start or delete a dedicated server, or record what exists (while set up by hand). -> error or None"""
+        sid = f.get("server_id") or ""
+        rows = store.query("SELECT broker_id FROM servers WHERE id=%s", (int(sid),)) if sid.isdigit() else []
+        if not rows:
+            return "no such server"
+        op = f.get("op") or ""
+        try:
+            if op == "applied":
+                servers.admin_applied(int(sid), (f.get("applied_state") or "").strip(), (f.get("ip") or "").strip(),
+                                      (f.get("error") or "").strip())
+                return None
+            state = {"start": "active", "stop": "stopped", "delete": "deleted"}.get(op)
+            if not state:
+                return "unknown operation"
+            servers.set_state(int(sid), state)
+            brokers.audit(rows[0]["broker_id"], "admin", "server." + op, ip=self.client_ip())
+        except brokers.BrokerError as err:
+            return str(err)
+        return None
+
     def admin_mail(self, f):
         """-> error text or None"""
         op = f.get("op")
@@ -1131,7 +1326,11 @@ class Handler(BaseHTTPRequestHandler):
 
         manage = p["patron_status"] in service.PERK_STATUSES and not p["deleted"]
         new_token = api_error = None
-        if form is not None and action.startswith("broker-token-"):
+        server_error = server_ok = ""
+        if form is not None and action.startswith("server-"):
+            server_error, server_ok = self.server_action(p, broker, manage, action, form)
+            broker = brokers.for_member(p["member_id"])
+        elif form is not None and action.startswith("broker-token-"):
             new_token, api_error = self.token_action(p, broker, manage, action, form)
         elif form is not None and action.startswith("broker-"):
             broker_error, broker_ok = self.broker_action(p, broker, plan, active, found, action, form)
@@ -1192,6 +1391,10 @@ class Handler(BaseHTTPRequestHandler):
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
                                      brokers.has_names(p["tier_id"]),
                                      form if action == "broker-bridge-save" and broker_error else None, notices))
+            if servers.has_server(p["tier_id"]) or servers.for_broker(broker["id"]):
+                body.append(server_block(broker, servers.for_broker(broker["id"]), p,
+                                         manage and servers.has_server(p["tier_id"]), server_error, server_ok,
+                                         form if server_error else None, action))
             if api.has_api(p["tier_id"]):
                 body.append(api_block(broker, p, manage, new_token, api_error))
             body.append(changes_block(broker))
@@ -1255,6 +1458,41 @@ class Handler(BaseHTTPRequestHandler):
                     "later, <a href='/patreon/login'>sign in with Patreon</a>.</small></p>")
         self.send(200, page_html("Your MaQiaTTo membership", "".join(body), main="", head=pill, right=who,
                                  foot="patron"))
+
+    def server_action(self, p, broker, manage, action, form):
+        """-> (error message, success message) for the dedicated server card. Written to the audit log."""
+        if not broker or not manage or not servers.has_server(p["tier_id"]):
+            return "Your server can't be changed right now.", ""
+        ip = self.client_ip()
+        try:
+            if action == "server-request":
+                servers.request(broker, p["tier_id"], form)
+                s = servers.for_broker(broker["id"])
+                brokers.audit(broker["id"], "page", "server.request", s["region"], ip=ip)
+                return "", ("Your server is requested. " + ("It is usually ready within 15 minutes." if
+                            servers.automated() else "We set it up within 1 business day and message you on Patreon."))
+            s = servers.for_broker(broker["id"])
+            if not s:
+                return "You have no server yet.", ""
+            if action == "server-change":
+                changed = servers.change(s, form)
+                if not changed:
+                    return "", "Nothing changed."
+                brokers.audit(broker["id"], "page", "server.change", ", ".join(changed)[:255], ip=ip)
+                return "", ("Saved. " + ("Your server moves to its new location; this takes a few minutes, and its IP "
+                                         "address changes." if "region" in changed else
+                                         "Your server applies the change within a few minutes."))
+            if action == "server-topics":
+                user = (form.get("username") or "").strip()
+                rules = servers.set_topics(broker["id"], user, form.get("s_topics") or "")
+                brokers.audit(broker["id"], "page", "server.topics", f"{user}: {len(rules or [])} rules", ip=ip)
+                return "", (f"Topic permissions of {user} saved. They apply on your server within a few minutes."
+                            if s["applied_state"] == "running" else
+                            f"Topic permissions of {user} saved. They apply once your server runs.")
+        except brokers.BrokerError as err:
+            brokers.audit(broker["id"], "page", "server.refused", action[7:], str(err), ip=ip)
+            return str(err), ""
+        return "Unknown action.", ""
 
     def token_action(self, p, broker, manage, action, form):
         """-> (new token or None, error or None)"""
@@ -1433,6 +1671,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"{e(date(r['last_charge_date']))}</span></td><td>{'<br>'.join(acc) or '-'}</td><td>{page}</td></tr>")
         out.append("</table></div></section>")
         out.append(_admin_brokers(known))
+        out.append(_admin_servers(known))
         out.append(_admin_mail())
         events = store.query("SELECT ev.received_at, ev.event, ev.signature_ok, ev.processed, p.full_name "
                              "FROM events ev LEFT JOIN patrons p USING (member_id) ORDER BY ev.id DESC LIMIT 15")
@@ -1481,6 +1720,52 @@ def _admin_brokers(known):
                    + f"</td><td>{min(ports.values())}-{max(ports.values())}</td><td>{e(b['max_conn'])} conn, "
                    f"{e(b['mem_mb'])} MB</td><td>{e(b['state'])}</td><td>{host}</td>"
                    f"<td>{n_logins.get(b['id'], 0)}</td><td>{buttons}</td></tr>")
+    return "".join(out) + "</table></div></section>"
+
+
+def _admin_servers(known):
+    rows = store.query("SELECT s.*, b.name, b.member_id, p.full_name, p.patron_status, p.tier_id FROM servers s "
+                       "JOIN brokers b ON b.id=s.broker_id LEFT JOIN patrons p ON p.member_id=b.member_id "
+                       "WHERE s.state <> 'deleted' OR s.applied_state IS NULL OR s.applied_state <> 'deleted' "
+                       "ORDER BY s.id")
+    how = ("scripts/servers.py applies them" if servers.automated() else
+           "set up by hand for now: run <code>maqctl servers plan</code> on the host for the exact settings and "
+           "cloud-init, create the server, then record it here")
+    out = [f"<section class=card><h2>Dedicated servers</h2><p class=muted>Requests from tiers in SERVER_TIERS; {how}.</p>"]
+    if not rows:
+        return "".join(out) + "<p>None yet.</p></section>"
+    regions = servers.region_names()
+    out.append("<div class=tablebox><table><tr><th>#</th><th>Patron</th><th>Address</th><th>Location / size</th>"
+               "<th>Listeners</th><th>Settings</th><th>Wanted</th><th>Exists</th><th></th></tr>")
+    for r in rows:
+        r["allow"] = [x for x in (r["allow_from"] or "").split(",") if x]
+        tier = (known.get(r["tier_id"]) or {}).get("title", "-")
+        ls = ", ".join(f"{k} {v}" for k, v in servers.ports(r).items() if v) or "443 only"
+        settings = (f"{r['message_mb']} MB, queue {r['queued_messages']}, retain {'on' if r['retain'] else 'off'}, "
+                    f"snapshot {r['snapshot_hour']:02d}:00<br><span class=muted>from: "
+                    f"{e(', '.join(r['allow'])) if r['allow'] else 'anyone'}</span>")
+        exists = (f"{e(r['applied_state'] or 'nothing yet')} (v{e(r['applied_version'])}/{e(r['version'])})"
+                  + (f"<br>{e(r['public_ip'])} in {e(r['applied_region'])}" if r["public_ip"] else "")
+                  + (f"<br><span class=bad>{e(r['apply_error'])}</span>" if r["apply_error"] else ""))
+        ops = {"active": [("stop", "Stop")], "stopped": [("start", "Start"), ("delete", "Delete")]}.get(r["state"], [])
+        buttons = "".join(
+            f"<form method=post action=/patreon/admin/server style='display:inline'"
+            + (" onsubmit=\"return confirm('Delete this server? Its snapshots are kept 30 days.')\"" if op == "delete" else "")
+            + f"><input type=hidden name=server_id value='{r['id']}'><input type=hidden name=op value='{op}'>"
+            f"<button class='btn sm secondary'>{label}</button></form> " for op, label in ops)
+        if not servers.automated():
+            states = "".join(f"<option{' selected' if st == (r['applied_state'] or '') else ''}>{st}</option>"
+                             for st in ("", "creating", "running", "moving", "stopped", "deleted", "error"))
+            buttons += (f"<details><summary>Record</summary><form method=post action=/patreon/admin/server class=stack>"
+                        f"<input type=hidden name=server_id value='{r['id']}'><input type=hidden name=op value=applied>"
+                        f"<select name=applied_state>{states}</select><input type=text name=ip placeholder='public IP' "
+                        f"value='{e(r['public_ip'] or '')}'><input type=text name=error placeholder='error (optional)'>"
+                        f"<button class='btn sm'>Save</button></form></details>")
+        out.append(f"<tr><td>{r['id']}</td><td>{e(r['full_name'])}<br><span class=muted>{e(tier)} &middot; "
+                   f"{e(STATUS_TEXT.get(r['patron_status'], r['patron_status']))} &middot; broker {r['broker_id']}"
+                   f"</span></td><td>{e(brokers.fqdn(r['name'])) if r['name'] else '-'}</td>"
+                   f"<td>{e(regions.get(r['region'], r['region']))}<br><span class=muted>{e(r['size'])}</span></td>"
+                   f"<td>{e(ls)}</td><td>{settings}</td><td>{e(r['state'])}</td><td>{exists}</td><td>{buttons}</td></tr>")
     return "".join(out) + "</table></div></section>"
 
 

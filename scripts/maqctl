@@ -20,6 +20,7 @@
 #   maqctl control-webhook               register the Patreon webhook (stores its secret)
 #   maqctl perk <t> list|add <user>|del <user>   manual "no topic prefix" perks (ACL_MODE=prefix)
 #   maqctl brokers-apply                 start/stop/update patrons' private brokers (cron: every minute)
+#   maqctl servers [plan [id]]           dedicated servers: write each one's config, cloud-init and AWS steps
 #   maqctl brokers                       list private brokers and their containers
 #   maqctl broker-restore <n> [stamp]    restore broker n's data from a backup (no stamp: list them)
 #   maqctl connwatch-install <t>         count connections per user on tenant t's broker (systemd)
@@ -444,6 +445,7 @@ case "$cmd" in
   perk)         cmd_perk "$@" ;;
   brokers-apply) exec flock -n /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" ;;
   brokers)      python3 "$ROOT/scripts/brokers.py" "$ROOT" --status ;;
+  servers)      python3 "$ROOT/scripts/servers.py" "$ROOT" "${1:-plan}" "${@:2}" ;;
   broker-restore) cmd_broker_restore "$@" ;;
   connwatch-install) cmd_connwatch_install "$@" ;;
   connections)  tenant_dir "${1:-}" >/dev/null

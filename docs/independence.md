@@ -1,7 +1,29 @@
 # Supporters with Independence: dedicated servers (plan)
 
-Status: **preparation**. Nothing creates servers yet. Until it does, patrons of tier 5176328 get the same
-private broker as Privileges (`PRIVATE_PLANS`, `NAME_TIERS` in `control/compose.yml`).
+Status: **ready for requests, set up by hand**. Nothing creates servers on AWS by itself yet.
+
+Built (2026-12-12):
+- **Patron page** (tiers in `SERVER_TIERS`): a "Your dedicated server" card. The patron requests a server
+  and later changes its settings there:
+  - location (Lightsail regions, `servers.REGIONS`, narrowed by `SERVER_REGIONS`) and size
+    (`SERVER_SIZES`, the first one included in the tier);
+  - each listener on or off with its port, plus Secure WebSocket on 443 (always on);
+  - who can connect (IP addresses and ranges, applied by the Lightsail firewall);
+  - the daily snapshot hour;
+  - broker settings: largest message, messages kept for an offline client, retained messages;
+  - per-login topic permissions (`broker_users.topics`, written to mosquitto's `acl_file`).
+  The address is the broker's own name; a patron without one picks it in the request form.
+- **Control service**: `control/control/servers.py` (table `servers`, checks, states), the admin page's
+  "Dedicated servers" section (stop, start, delete, and *Record* what exists while servers are set up by
+  hand), and `server` in the API's `GET /v1/broker`.
+- **Host**: `maqctl servers plan [id]` (`scripts/servers.py`) writes `servers/<id>/`: mosquitto.conf,
+  passwd, acl, Caddyfile, cloud-init `user-data.yaml` and `aws-steps.sh` (the exact AWS CLI commands).
+  None of it has run on a real server yet.
+
+Until a patron asks: the request appears on the admin page, the operator runs `maqctl servers plan`,
+creates the server with `aws-steps.sh` (or the Lightsail console), then records it as running with its IP.
+`SERVERS_AUTOMATED=true` changes the page's promise from "1 business day" to "15 minutes"; set it only
+when `servers.py apply` exists.
 
 ## What the patron gets
 

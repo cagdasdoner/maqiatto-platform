@@ -102,7 +102,7 @@ Errors are `{"error": {"code": "...", "message": "..."}}`; codes don't change.
 | Method | Path | Scope | Body | Answer |
 |---|---|---|---|---|
 | GET | `/v1/token` | any | | this token's name, scopes, broker, expiry |
-| GET | `/v1/broker` | read | | id, state, status, host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup |
+| GET | `/v1/broker` | read | | id, state, status, host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup, `server` (the dedicated server: location, IP, listeners, settings; null without one) |
 | GET | `/v1/broker/logins` | read | | `[{"username"}]` |
 | POST | `/v1/broker/logins` | logins | `{"username", "password"}` | 201 |
 | PUT | `/v1/broker/logins/{username}/password` | logins | `{"password"}` | 202 |

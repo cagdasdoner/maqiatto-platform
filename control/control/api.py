@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 
-from . import brokers, config, service, store
+from . import brokers, config, servers, service, store
 
 log = logging.getLogger("api")
 SCOPES = ("read", "logins", "bridges")
@@ -211,6 +211,7 @@ def _limit_or_none(value):
 
 
 def broker_view(b, ctx):
+    server = servers.for_broker(b["id"])
     ports = config.broker_ports(b["id"])
     named = bool(b["name"]) and b["name_applied"] == b["name"]
     lim = ctx["limits"]
@@ -230,6 +231,7 @@ def broker_view(b, ctx):
                    "requests_per_minute": _limit_or_none(lim.get("api_per_min")),
                    "writes_per_minute": _limit_or_none(lim.get("api_writes_per_min")),
                    "bridge_changes_per_day": _limit_or_none(lim.get("restarts_per_day"))},
+        "server": servers.view(server) if server else None,
     }
 
 
