@@ -83,11 +83,13 @@ Check the prices on the AWS pages before launch.
     touch maqiatto.com itself, its mail records or anything else in the account.
 - **Ending a membership** (decided 2026-12-14; `servers.sync_memberships()` after every Patreon sync).
   When the membership no longer includes a server (ended, payment declined, or a lower tier):
-  - the patron page says when the server stops and when it is deleted;
-  - 7 days later the server is stopped (disk, IP and address kept);
-  - 30 days later it is deleted, after a final manual snapshot that is kept 30 more days
-    (Lightsail deletes automatic snapshots together with the server);
-  - coming back to the tier before deletion restarts it as it was. The admin's Start gives 7 more days.
+  - the patron page says when the server is deleted and how long its snapshot is kept;
+  - 7 days later a final manual snapshot is taken and the server is deleted (not stopped: Lightsail
+    bills a stopped server like a running one, and deletes automatic snapshots with the server);
+  - the snapshot is kept 30 more days (tag `delete-after`);
+  - back in the tier within the 7 days: nothing changes. Back while the snapshot is kept: the server is
+    created again from it (`create-instances-from-snapshot`), with a new IP address; its address
+    `<name>.d.maqiatto.com` follows.
 
 ## DNS
 

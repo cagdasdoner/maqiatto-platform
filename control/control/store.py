@@ -166,8 +166,8 @@ SCHEMA = [
     # (active/stopped/deleted); version goes up on every change. applied_* is written by the host
     # (or the admin page while servers are set up by hand): applied_state is creating, running,
     # moving, stopped, deleted or error. When the membership no longer includes a server, lapsed_at
-    # records since when; servers.sync_memberships() stops it after 7 days and deletes it after 30
-    # (auto_state=1 marks those changes), keeping a final snapshot until keep_snapshot_until.
+    # records since when; servers.sync_memberships() deletes it after 7 days (auto_state=1), keeping a
+    # final snapshot until keep_snapshot_until; a patron back before then gets it restored from it.
     """CREATE TABLE IF NOT EXISTS servers (
         id INT AUTO_INCREMENT PRIMARY KEY,
         broker_id INT NOT NULL UNIQUE,

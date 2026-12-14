@@ -831,11 +831,11 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
         out.append(msg(e(ok), "ok"))
     dates = servers.lapse_dates(s)
     if dates:
-        stop, delete = (f"{d.day} {d:%B %Y}" for d in dates)
-        out.append(msg(("Your server is stopped because your membership no longer includes it. " if s["state"] == "stopped"
-                        else f"Your membership no longer includes a dedicated server, so the server stops on {stop}. ")
-                       + f"It is deleted on {delete}. Rejoin the Barista tier before then and it starts again "
-                         "as it was.", "warn"))
+        delete, kept = (f"{d.day} {d:%B %Y}" for d in dates)
+        out.append(msg(f"Your membership no longer includes a dedicated server, so the server is deleted on {delete}. "
+                       f"Rejoin the Barista tier before then and nothing changes. After that, we keep a snapshot of it "
+                       f"until {kept}: rejoin by then and your server comes back from it, with a new IP address.",
+                       "warn"))
     host = servers.fqdn(b["name"]) if b["name"] else "-"
     label, spec = servers.SIZES.get(s["size"], (s["size"], ""))
     region = servers.region_names().get(s["region"], s["region"])
@@ -843,7 +843,7 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
     out.append(tiles([("Location", e(region) + (f"<br><small>moving from {e(s['applied_region'])}</small>"
                                                  if moving else "")),
                       ("Address", f"<code>{e(host)}</code>" + (f"<br><small>IP {e(s['public_ip'])}</small>"
-                                                               if s["public_ip"] else "")),
+                                                               if s["public_ip"] and not servers.restoring(s) else "")),
                       ("Server", f"{e(label)}<br><small>{e(spec)}</small>"),
                       ("Snapshots", f"Daily at {s['snapshot_hour']:02d}:00 UTC, last 7 kept"
                                     + (f"<br><small>Last: {e(s['snapshot_at'].strftime('%d %b %H:%M'))} UTC</small>"
@@ -1739,8 +1739,9 @@ def _admin_servers(known):
            "set up by hand for now: run <code>maqctl servers plan</code> on the host for the exact settings and "
            "cloud-init, create the server, then record it here")
     out = [f"<section class=card><h2>Dedicated servers</h2><p class=muted>Requests from tiers in SERVER_TIERS; {how}. "
-           f"When a membership no longer includes a server, it is stopped after {servers.STOP_AFTER_DAYS} days and "
-           f"deleted after {servers.DELETE_AFTER_DAYS}; Start gives it another {servers.STOP_AFTER_DAYS} days.</p>"]
+           f"When a membership no longer includes a server, it is deleted after {servers.DELETE_AFTER_DAYS} days with "
+           f"a final snapshot kept {servers.KEEP_SNAPSHOT_DAYS} more; a patron back by then gets it restored from "
+           f"the snapshot. Stop doesn't save money: Lightsail bills stopped servers.</p>"]
     if not rows:
         return "".join(out) + "<p>None yet.</p></section>"
     regions = servers.region_names()
@@ -1760,9 +1761,12 @@ def _admin_servers(known):
         if r["state"] == "deleted" and r["keep_snapshot_until"]:
             wanted_note = (f"<br><span class=muted>take a final snapshot first; keep it until "
                            f"{r['keep_snapshot_until']:%d %b %Y}</span>")
+        elif servers.restoring(r):
+            wanted_note = (f"<br><span class=warn>patron is back: create it from its final snapshot (kept until "
+                           f"{r['keep_snapshot_until']:%d %b %Y})</span>")
         elif dates:
-            wanted_note = (f"<br><span class=bad>membership ended {r['lapsed_at']:%d %b}: stops {dates[0]:%d %b}, "
-                           f"deleted {dates[1]:%d %b}</span>")
+            wanted_note = (f"<br><span class=bad>membership ended {r['lapsed_at']:%d %b}: deleted {dates[0]:%d %b}"
+                           f"</span>")
         else:
             wanted_note = ""
         ops = {"active": [("stop", "Stop")], "stopped": [("start", "Start"), ("delete", "Delete")]}.get(r["state"], [])

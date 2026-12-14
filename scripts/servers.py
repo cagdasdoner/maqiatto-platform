@@ -228,12 +228,23 @@ def render_aws_steps(s):
         "Name": fqdn, "Type": "A", "TTL": 60, "ResourceRecords": [{"Value": "IPADDR"}]}}]}
     snapshot = {"addOnType": "AutoSnapshot",
                 "autoSnapshotAddOnRequest": {"snapshotTimeOfDay": f"{int(s['snapshot_hour']):02d}:00"}}
-    return (f"#!/bin/sh\n# Dedicated server {s['id']} ({fqdn}) in {region}. Review, then run step by step.\n"
+    restore = (s["state"] == "active" and s["applied_state"] == "deleted" and s.get("keep_snapshot_until")
+               and s.get("applied_region"))
+    if restore:
+        region = s["applied_region"]          # the final snapshot is there; cloud-init rewrites the config
+        create = (f"aws lightsail create-instances-from-snapshot --region $R --instance-names $N --availability-zone "
+                  f"${{R}}a --instance-snapshot-name $N-final --bundle-id {s['size']} --user-data file://user-data.yaml "
+                  f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n")
+    else:
+        create = (f"aws lightsail create-instances --region $R --instance-names $N --availability-zone ${{R}}a "
+                  f"--blueprint-id {BLUEPRINT} --bundle-id {s['size']} --user-data file://user-data.yaml "
+                  f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n")
+    return (f"#!/bin/sh\n# Dedicated server {s['id']} ({fqdn}) in {region}"
+            + (f", restored from its final snapshot {name}-final" if restore else "")
+            + ". Review, then run step by step.\n"
             f"# Needs: the AWS role (docs/aws/servers-role-policy.json) and ZONE_ID ({SERVER_DOMAIN} on Route 53).\nset -e\n"
             f"R={region}\nN={name}\n"
-            f"aws lightsail create-instances --region $R --instance-names $N --availability-zone ${{R}}a "
-            f"--blueprint-id {BLUEPRINT} --bundle-id {s['size']} --user-data file://user-data.yaml "
-            f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n"
+            + create +
             f"aws lightsail allocate-static-ip --region $R --static-ip-name $N-ip\n"
             f"aws lightsail tag-resource --region $R --resource-name $N-ip --tags key=maqiatto,value=independence\n"
             f"until [ \"$(aws lightsail get-instance-state --region $R --instance-name $N --query state.name "

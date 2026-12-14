@@ -10,7 +10,7 @@
     {
       "Sid": "CreateOnlyTaggedServers",
       "Effect": "Allow",
-      "Action": ["lightsail:CreateInstances"],
+      "Action": ["lightsail:CreateInstances", "lightsail:CreateInstancesFromSnapshot"],
       "Resource": "*",
       "Condition": {"StringEquals": {"aws:RequestTag/maqiatto": "independence"}}
     },

@@ -11,8 +11,9 @@ A server runs its patron's broker: the same logins and bridges, at its own addre
 <name>.maqiatto.com, so devices move over when the patron is ready.
 
 When the membership no longer includes a server (ended, declined payment, lower tier), the server is
-stopped after STOP_AFTER_DAYS and deleted after DELETE_AFTER_DAYS; a final snapshot is kept for
-KEEP_SNAPSHOT_DAYS more. Coming back before then restarts it (sync_memberships, run after each sync).
+deleted after DELETE_AFTER_DAYS, and a final snapshot of it kept KEEP_SNAPSHOT_DAYS more (a stopped
+Lightsail server costs as much as a running one). A patron who comes back while the snapshot is kept
+gets the server back from it, with a new IP address (sync_memberships, run after each sync).
 """
 import datetime
 import ipaddress
@@ -53,8 +54,7 @@ MAX_ALLOW = 20
 MAX_TOPIC_RULES = 50
 REGION_CHANGE_DAYS = 7
 ACCESS = ("read", "write", "readwrite")
-STOP_AFTER_DAYS = 7
-DELETE_AFTER_DAYS = 30
+DELETE_AFTER_DAYS = 7
 KEEP_SNAPSHOT_DAYS = 30
 
 
@@ -267,7 +267,7 @@ def login_topics(broker_id):
 
 
 def set_state(server_id, state):
-    """Admin: active, stopped (the server is stopped, its IP and data kept), deleted."""
+    """Admin: active, stopped (the server is stopped, its IP and data kept, still billed), deleted."""
     if state not in ("active", "stopped", "deleted"):
         raise BrokerError("bad state")
     extra = (", lapsed_at=NULL" if state == "active" else "") + (
@@ -288,43 +288,49 @@ def entitled(row):
 
 
 def lapse_dates(s):
-    """-> (stop date, delete date) of a lapsed server, or None."""
+    """-> (delete date, last day its snapshot is kept) of a lapsed server, or None."""
     if not s.get("lapsed_at"):
         return None
-    return (s["lapsed_at"] + datetime.timedelta(days=STOP_AFTER_DAYS),
-            s["lapsed_at"] + datetime.timedelta(days=DELETE_AFTER_DAYS))
+    delete = s["lapsed_at"] + datetime.timedelta(days=DELETE_AFTER_DAYS)
+    return delete, delete + datetime.timedelta(days=KEEP_SNAPSHOT_DAYS)
+
+
+def restoring(s):
+    """Wanted again after a deletion, and its final snapshot is still kept: created from that snapshot."""
+    return bool(s["state"] == "active" and s.get("applied_state") == "deleted" and s.get("keep_snapshot_until"))
 
 
 def sync_memberships(now=None):
     """After each Patreon sync: start the clock on servers whose membership no longer includes one,
-    stop or delete them when it runs out, and undo it when the patron comes back. -> changes made."""
+    delete them when it runs out, and undo it when the patron comes back (from the final snapshot while
+    it is kept). -> changes made."""
     now = now or datetime.datetime.utcnow()
     done = []
-    for r in store.query("SELECT s.id, s.state, s.lapsed_at, s.auto_state, p.patron_status, p.tier_id, p.deleted "
-                         "FROM servers s JOIN brokers b ON b.id=s.broker_id "
-                         "LEFT JOIN patrons p ON p.member_id=b.member_id WHERE s.state <> 'deleted'"):
+    for r in store.query("SELECT s.id, s.state, s.lapsed_at, s.auto_state, s.keep_snapshot_until, p.patron_status, "
+                         "p.tier_id, p.deleted FROM servers s JOIN brokers b ON b.id=s.broker_id "
+                         "LEFT JOIN patrons p ON p.member_id=b.member_id WHERE s.state <> 'deleted' OR "
+                         "(s.auto_state=1 AND s.keep_snapshot_until >= UTC_DATE())"):
         if entitled(r):
-            if r["lapsed_at"]:
-                back = r["state"] == "stopped" and r["auto_state"]
-                store.execute("UPDATE servers SET lapsed_at=NULL, auto_state=0"
-                              + (", state='active', version=version+1" if back else "") + " WHERE id=%s", (r["id"],))
-                done.append((r["id"], "restarted" if back else "kept"))
+            if r["state"] == "deleted":
+                store.execute("UPDATE servers SET state='active', lapsed_at=NULL, auto_state=0, version=version+1 "
+                              "WHERE id=%s", (r["id"],))
+                done.append((r["id"], "restored"))
+            elif r["lapsed_at"]:
+                store.execute("UPDATE servers SET lapsed_at=NULL WHERE id=%s", (r["id"],))
+                done.append((r["id"], "kept"))
+            continue
+        if r["state"] == "deleted":
             continue
         if not r["lapsed_at"]:
             store.execute("UPDATE servers SET lapsed_at=%s WHERE id=%s", (now.replace(microsecond=0), r["id"]))
             done.append((r["id"], "lapsed"))
-            continue
-        stop, delete = lapse_dates(r)
-        if now >= delete:
+        elif now >= lapse_dates(r)[0]:
             store.execute(f"UPDATE servers SET state='deleted', auto_state=1, keep_snapshot_until=UTC_DATE() + "
                           f"INTERVAL {KEEP_SNAPSHOT_DAYS} DAY, version=version+1 WHERE id=%s", (r["id"],))
             done.append((r["id"], "deleted"))
-        elif now >= stop and r["state"] == "active":
-            store.execute("UPDATE servers SET state='stopped', auto_state=1, version=version+1 WHERE id=%s", (r["id"],))
-            done.append((r["id"], "stopped"))
     for sid, what in done:
         log.info("dedicated server %s: membership check -> %s", sid, what)
-    if any(what in ("restarted", "stopped", "deleted") for _, what in done):
+    if any(what in ("restored", "deleted") for _, what in done):
         brokers.signal()
     return done
 
@@ -342,8 +348,9 @@ def admin_applied(server_id, applied_state, ip, error):
     store.execute("UPDATE servers SET applied_state=%s, public_ip=COALESCE(%s, public_ip), apply_error=%s, "
                   "applied_version=CASE WHEN %s='running' THEN version ELSE applied_version END, "
                   "applied_region=CASE WHEN %s='running' THEN region ELSE applied_region END, "
+                  "keep_snapshot_until=CASE WHEN %s='running' THEN NULL ELSE keep_snapshot_until END, "
                   "applied_at=UTC_TIMESTAMP() WHERE id=%s",
-                  (applied_state or None, ip or None, (error or "")[:500] or None, applied_state, applied_state,
+                  (applied_state or None, ip or None, (error or "")[:500] or None, applied_state, applied_state, applied_state,
                    server_id))
 
 
@@ -353,6 +360,8 @@ def status(s):
         return ("Stopped", "bad") if s["applied_state"] == "stopped" else ("Stopping", "warn")
     if s["applied_state"] == "error":
         return "Not running right now. We have been told and are looking into it.", "bad"
+    if restoring(s):
+        return "Coming back from its snapshot, with a new IP address", "warn"
     if s["applied_state"] == "moving":
         return "Moving to its new location. Your broker keeps running meanwhile.", "warn"
     if s["applied_state"] == "running":
@@ -379,6 +388,6 @@ def view(s, name=None):
     dates = lapse_dates(s)
     if dates:
         out["membership_ended"] = {"since": s["lapsed_at"].strftime("%Y-%m-%d"),
-                                   "stops_on": dates[0].strftime("%Y-%m-%d"),
-                                   "deleted_on": dates[1].strftime("%Y-%m-%d")}
+                                   "deleted_on": dates[0].strftime("%Y-%m-%d"),
+                                   "snapshot_kept_until": dates[1].strftime("%Y-%m-%d")}
     return out
