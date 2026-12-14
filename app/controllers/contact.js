@@ -1,12 +1,8 @@
-const nodemailer = require('nodemailer');
+const mailer = require('../config/mailer');
+const guard = require('../config/guard');
 
-const transporter = nodemailer.createTransport({
-  service: 'SendGrid',
-  auth: {
-    user: process.env.SENDGRID_USER,
-    pass: process.env.SENDGRID_PASSWORD
-  }
-});
+// Where contact messages go (CONTACT_TO, else the address used so far).
+const CONTACT_TO = process.env.CONTACT_TO || 'donercagdas@gmail.com';
 
 /**
  * GET /contact
@@ -49,19 +45,23 @@ exports.postContact = (req, res) => {
     fromEmail = req.user.email;
   }
 
-  const mailOptions = {
-    to: 'donercagdas@gmail.com',
-    from: `${fromName} <${fromEmail}>`,
-    subject: 'Contact Form | Maqiatto MQTT Broker',
-    text: req.body.message
-  };
+  if (!guard.allow(`contact:${guard.clientIp(req)}`, 3, 3600e3)) {
+    req.flash('errors', { msg: 'Too many messages from your network. Please try again in an hour.' });
+    return res.redirect('/contact');
+  }
 
-  transporter.sendMail(mailOptions, (err) => {
-    if (err) {
-      req.flash('errors', { msg: err.message });
-      return res.redirect('/contact');
-    }
+  // SES only sends from our own address; the sender goes in Reply-To.
+  mailer.send({
+    to: CONTACT_TO,
+    replyTo: `${String(fromName).replace(/[\r\n<>"]/g, ' ').slice(0, 80)} <${fromEmail}>`,
+    subject: 'Contact Form | Maqiatto MQTT Broker',
+    text: `From: ${fromName} <${fromEmail}>\n\n${String(req.body.message).slice(0, 20000)}`
+  }).then(() => {
     req.flash('success', { msg: 'Email has been sent successfully!' });
+    res.redirect('/contact');
+  }).catch((err) => {
+    console.error('contact mail failed:', err.message);
+    req.flash('errors', { msg: 'Your message could not be sent right now. Please try again later.' });
     res.redirect('/contact');
   });
 };

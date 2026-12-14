@@ -6,12 +6,15 @@ block vars
 
 block content
   .formcard.panel
-    form.stack(method='POST')
+    form.stack(method='POST', data-captcha='')
       input(type='hidden', name='_csrf', value=_csrf)
+      input(type='hidden', name='recaptcha', value='')
       h1(style='font-size:30px;margin:0') Forgot your password?
       p.hint Enter your email address and we will send you password reset instructions.
       .field
         label(for='email') Email
         input(type='email', name='email', id='email', autocomplete='email', autofocus, required)
-      button.submit(type='submit') Reset password
+      script(src='https://www.google.com/recaptcha/api.js')
+      button.submit.g-recaptcha(data-sitekey='6Lf7qMAUAAAAAFtyul2aYGYcQCjMq_KvkrMQUnUi', data-callback='captchaSubmit') Email me a reset link
+      p.hint This form is protected by reCAPTCHA.
       p.hint: a(href='/login') Back to log in

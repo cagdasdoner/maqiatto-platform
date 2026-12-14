@@ -46,6 +46,9 @@ services:
       SHOW_SIGNUP: ${SHOW_SIGNUP:-yes}
       SHOW_BROKER_STATS: ${SHOW_BROKER_STATS:-yes}
       GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
+      # Links in the site's emails (confirmation, password reset). The mail itself goes through SES:
+      # SES_SMTP_HOST/PORT/USER/PASS (and MAIL_FROM, CONTACT_TO) come from secrets.env.
+      SITE_URL: https://${PUBLIC_HOST}
       MQTT_DB_HOST: mariadb
       MQTT_DB: ${MQTT_DB}
       MQTT_DB_USER: ${TENANT}_app

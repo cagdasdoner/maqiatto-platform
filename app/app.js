@@ -137,8 +137,8 @@ app.use((req, res, next) => {
   res.locals.dedicated = process.env.RUN_DEDICATED === 'yes';
   res.locals.brokerUp = monitorController.brokerUp();
   res.locals.path = req.path;
-  // Password reset links carry a secret token in the path; keep them away from analytics.
-  res.locals.gaId = req.path.startsWith('/reset/') ? '' : gaId;
+  // Password reset and email confirmation links carry a secret token in the path; keep them away from analytics.
+  res.locals.gaId = (req.path.startsWith('/reset/') || req.path.startsWith('/verify/')) ? '' : gaId;
   next();
 });
 app.use((req, res, next) => {
@@ -179,6 +179,9 @@ app.get('/reset/:token', userController.getReset);
 app.post('/reset/:token', userController.postReset);
 app.get('/signup', userController.getSignup);
 app.post('/signup', userController.postSignup);
+app.get('/verify', userController.getVerifySent);
+app.get('/verify/:token', userController.getVerify);
+app.post('/verify/:token', userController.postVerify);
 app.get('/contact', contactController.getContact);
 app.post('/contact', contactController.postContact);
 app.get('/account', passportConfig.isAuthenticated, userController.getAccount);

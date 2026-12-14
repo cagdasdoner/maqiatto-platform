@@ -22,7 +22,7 @@ function signupSubmit(token) {
       },
       success : function (data, res) {
         if (data.success === true) {
-          document.location = "examples"
+          document.location = data.next || "verify"
           return true;
         } else {
           document.location = "signup"
@@ -35,6 +35,14 @@ function signupSubmit(token) {
     document.location = "signup"
     return false;
   }
+}
+
+// Forms with data-captcha: the invisible reCAPTCHA button calls this with the token.
+function captchaSubmit(token) {
+  var f = document.querySelector('form[data-captcha]');
+  if (!f) { return; }
+  f.querySelector('input[name="recaptcha"]').value = token;
+  f.submit();
 }
 
 // Copy buttons: data-copy holds the text.
@@ -174,3 +182,22 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('pane', function (ev) { if (ev.detail !== 'live' && client) { close('Disconnected when you left Live messages.'); } });
   window.addEventListener('pagehide', function () { close(); });
 });
+
+// Keep anchor jumps (/#plans) below the sticky header, whatever its height on this screen.
+(function () {
+  var top = document.querySelector('header.top.sticky');
+  if (!top) { return; }
+  var set = function () {
+    document.documentElement.style.setProperty('--top-h', (top.offsetHeight + 12) + 'px');
+  };
+  set();
+  window.addEventListener('resize', set);
+  window.addEventListener('load', function () {
+    set();
+    if (location.hash) {
+      var el = document.getElementById(location.hash.slice(1));
+      if (el) { el.scrollIntoView(); }
+    }
+  });
+})();
+

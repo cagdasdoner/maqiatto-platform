@@ -28,6 +28,9 @@ input:disabled{color:var(--muted)}
 
 /* header */
 .top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top.sticky{position:sticky;top:0;z-index:40}
+/* anchors such as /#plans land below the sticky header (main.js sets the exact height) */
+html{scroll-padding-top:var(--top-h,84px)}
 .top .in{max-width:1160px;margin:0 auto;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
 .top.split .in{justify-content:space-between}
 body.app .top .in{max-width:1220px;gap:12px 20px}

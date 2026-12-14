@@ -346,6 +346,26 @@ exports.addMosquittoUser = function(username_, pw_) {
     });
 }
 
+/**
+ * Add a broker login from a hash made earlier (exports.brokerHash), e.g. when an account's email is
+ * confirmed. Resolves true when added.
+ */
+exports.addMosquittoUserHash = function(username_, hash_) {
+    return User.forge({username : username_, pw : hash_}).save()
+    .then(function (user) {
+      console.log("Broker user was successfully added with id : " + user.get('id'));
+      return true;
+    })
+    .catch(function (err) {
+      console.log(err.message);
+      return false;
+    });
+}
+
+exports.brokerHash = function(password) {
+    return ConvertToPBKDF2(password);
+}
+
 function ConvertToPBKDF2(password) {
     var config = {
         hashBytes: 24,

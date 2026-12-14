@@ -1,12 +1,13 @@
-- var on = function (p) { return path === p ? 'on' : undefined; };
-header.top
+- var here = (path || '/').replace(/\/+$/, '') || '/'
+- var on = function (p) { return here === p ? 'on' : undefined; };
+header.top.sticky
   .in
     include brand
     nav.mainnav(aria-label='Main')
       a(href='/connect', class=on('/connect')) Connect
       if !dedicated
         a(href='/#plans') Plans
-      a(href='/webclient', class=on('/webclient')) Web client
+      a(href='/webclient/', class=on('/webclient')) Web client
       a(href='/monitor', class=on('/monitor')) Status
     .right
       include themebtn

@@ -6,8 +6,19 @@ const userSchema = new mongoose.Schema({
   email: { type: String, unique: true },
   password: String,
   brokerUser: String,
-  passwordResetToken: String,
+  passwordResetToken: String,        // sha256 of the token in the emailed link
   passwordResetExpires: Date,
+  resetSentAt: Date,                 // backoff between reset emails (config/guard.js)
+  resetSends: Number,
+
+  // Email confirmation. Accounts from before it have no emailVerified and count as confirmed;
+  // new ones start false and get their broker login only once the link is used.
+  emailVerified: Boolean,
+  verifyToken: String,               // sha256 of the token in the emailed link
+  verifyExpires: Date,
+  verifySentAt: Date,
+  verifySends: Number,
+  pendingBrokerHash: String,         // the broker login's PBKDF2 hash, created on confirmation
 
   facebook: String,
   twitter: String,

@@ -1,0 +1,23 @@
+extends ../layout
+
+block vars
+  - var footRuled = true
+  - var footLinks = 'short'
+
+block content
+  .formcard.panel
+    .stack
+      if state === 'sent'
+        h1(style='font-size:30px;margin:0') Check your inbox
+        p We have sent a confirmation link to #[b= email || 'your email address']. Open it to activate your account; your broker login starts working once you confirm.
+        p.hint The link works for 24 hours. Nothing there? Check your spam folder. To get a new link, #[a(href='/login') log in] with your email and password.
+      else if state === 'confirm'
+        h1(style='font-size:30px;margin:0') Confirm your email
+        p Confirm #[b= email] to activate your account and your broker login.
+        form.stack(method='POST')
+          input(type='hidden', name='_csrf', value=_csrf)
+          button.submit(type='submit') Confirm my email
+      else
+        h1(style='font-size:30px;margin:0') This link doesn't work
+        p It is wrong, already used or older than 24 hours.
+        p.hint #[a(href='/login') Log in] with your email and password to get a new link, or #[a(href='/signup') create an account] again.
