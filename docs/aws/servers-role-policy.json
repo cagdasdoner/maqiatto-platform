@@ -1,0 +1,54 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LightsailRead",
+      "Effect": "Allow",
+      "Action": ["lightsail:Get*"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CreateOnlyTaggedServers",
+      "Effect": "Allow",
+      "Action": ["lightsail:CreateInstances"],
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestTag/maqiatto": "independence"}}
+    },
+    {
+      "Sid": "UntaggableSteps",
+      "Effect": "Allow",
+      "Action": ["lightsail:AllocateStaticIp", "lightsail:EnableAddOn", "lightsail:DisableAddOn",
+                 "lightsail:DeleteAutoSnapshot", "lightsail:TagResource"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ChangeOnlyOurServers",
+      "Effect": "Allow",
+      "Action": ["lightsail:StartInstance", "lightsail:StopInstance", "lightsail:RebootInstance",
+                 "lightsail:DeleteInstance", "lightsail:PutInstancePublicPorts",
+                 "lightsail:CreateInstanceSnapshot", "lightsail:DeleteInstanceSnapshot",
+                 "lightsail:AttachStaticIp", "lightsail:DetachStaticIp", "lightsail:ReleaseStaticIp"],
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/maqiatto": "independence"}}
+    },
+    {
+      "Sid": "DnsOnlyServerRecords",
+      "Effect": "Allow",
+      "Action": ["route53:ChangeResourceRecordSets"],
+      "Resource": "arn:aws:route53:::hostedzone/ZONE_ID",
+      "Condition": {"ForAllValues:StringEquals": {"route53:ChangeResourceRecordSetsRecordTypes": ["A", "AAAA"]}}
+    },
+    {
+      "Sid": "DnsRead",
+      "Effect": "Allow",
+      "Action": ["route53:ListResourceRecordSets", "route53:GetHostedZone"],
+      "Resource": "arn:aws:route53:::hostedzone/ZONE_ID"
+    },
+    {
+      "Sid": "DnsChangeStatus",
+      "Effect": "Allow",
+      "Action": ["route53:GetChange"],
+      "Resource": "arn:aws:route53:::change/*"
+    }
+  ]
+}

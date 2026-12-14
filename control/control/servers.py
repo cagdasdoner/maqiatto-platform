@@ -6,9 +6,15 @@ permissions in broker_users.topics). It has no AWS access: the host-side scripts
 records and creates, changes or removes the servers, and writes the results to applied_*. Until that
 runs automatically (SERVERS_AUTOMATED), the operator sets servers up by hand from the admin page.
 
-A server takes over its patron's private broker: the same logins, bridges and own name. The broker on
-br5 keeps running until the server is ready; then <name>.maqiatto.com points at the server.
+A server runs its patron's broker: the same logins and bridges, at its own address
+<name>.d.maqiatto.com (SERVER_DOMAIN). The private broker on the main host keeps running at
+<name>.maqiatto.com, so devices move over when the patron is ready.
+
+When the membership no longer includes a server (ended, declined payment, lower tier), the server is
+stopped after STOP_AFTER_DAYS and deleted after DELETE_AFTER_DAYS; a final snapshot is kept for
+KEEP_SNAPSHOT_DAYS more. Coming back before then restarts it (sync_memberships, run after each sync).
 """
+import datetime
 import ipaddress
 import json
 import logging
@@ -40,13 +46,16 @@ SIZES = {
 }
 LISTENERS = (("mqtt", "MQTT", 1883), ("mqtts", "MQTT over TLS", 8883), ("ws", "WebSocket", 8080),
              ("wss", "Secure WebSocket", 8443))
-FIXED_PORTS = {22, 80, 443}            # SSH (from br5 only), certificates, Secure WebSocket + agent
+FIXED_PORTS = {22, 80, 443}            # SSH (from the main host only), certificates, Secure WebSocket
 MESSAGE_MB = (1, 4, 16)                # a 512 MB server can't hold many larger messages
 QUEUED = (100, 1000, 10000, 100000)
 MAX_ALLOW = 20
 MAX_TOPIC_RULES = 50
 REGION_CHANGE_DAYS = 7
 ACCESS = ("read", "write", "readwrite")
+STOP_AFTER_DAYS = 7
+DELETE_AFTER_DAYS = 30
+KEEP_SNAPSHOT_DAYS = 30
 
 
 def region_names():
@@ -66,6 +75,10 @@ def has_server(tier_id):
 
 def automated():
     return config.SERVERS_AUTOMATED
+
+
+def fqdn(name):
+    return f"{name}.{config.SERVER_DOMAIN}"
 
 
 def for_broker(broker_id):
@@ -257,9 +270,63 @@ def set_state(server_id, state):
     """Admin: active, stopped (the server is stopped, its IP and data kept), deleted."""
     if state not in ("active", "stopped", "deleted"):
         raise BrokerError("bad state")
-    store.execute("UPDATE servers SET state=%s, version=version+1 WHERE id=%s", (state, server_id))
+    extra = (", lapsed_at=NULL" if state == "active" else "") + (
+        f", keep_snapshot_until=UTC_DATE() + INTERVAL {KEEP_SNAPSHOT_DAYS} DAY" if state == "deleted" else "")
+    store.execute(f"UPDATE servers SET state=%s, auto_state=0{extra}, version=version+1 WHERE id=%s",
+                  (state, server_id))
     brokers.signal()
     log.info("dedicated server %s set to %s", server_id, state)
+
+
+# ---------- membership ends
+
+def entitled(row):
+    """row: patrons columns (patron_status, tier_id, deleted). A server needs a paid-up membership in a
+    tier of SERVER_TIERS; a declined payment counts as lapsed."""
+    return bool(row.get("patron_status") == "active_patron" and not row.get("deleted")
+                and has_server(row.get("tier_id")))
+
+
+def lapse_dates(s):
+    """-> (stop date, delete date) of a lapsed server, or None."""
+    if not s.get("lapsed_at"):
+        return None
+    return (s["lapsed_at"] + datetime.timedelta(days=STOP_AFTER_DAYS),
+            s["lapsed_at"] + datetime.timedelta(days=DELETE_AFTER_DAYS))
+
+
+def sync_memberships(now=None):
+    """After each Patreon sync: start the clock on servers whose membership no longer includes one,
+    stop or delete them when it runs out, and undo it when the patron comes back. -> changes made."""
+    now = now or datetime.datetime.utcnow()
+    done = []
+    for r in store.query("SELECT s.id, s.state, s.lapsed_at, s.auto_state, p.patron_status, p.tier_id, p.deleted "
+                         "FROM servers s JOIN brokers b ON b.id=s.broker_id "
+                         "LEFT JOIN patrons p ON p.member_id=b.member_id WHERE s.state <> 'deleted'"):
+        if entitled(r):
+            if r["lapsed_at"]:
+                back = r["state"] == "stopped" and r["auto_state"]
+                store.execute("UPDATE servers SET lapsed_at=NULL, auto_state=0"
+                              + (", state='active', version=version+1" if back else "") + " WHERE id=%s", (r["id"],))
+                done.append((r["id"], "restarted" if back else "kept"))
+            continue
+        if not r["lapsed_at"]:
+            store.execute("UPDATE servers SET lapsed_at=%s WHERE id=%s", (now.replace(microsecond=0), r["id"]))
+            done.append((r["id"], "lapsed"))
+            continue
+        stop, delete = lapse_dates(r)
+        if now >= delete:
+            store.execute(f"UPDATE servers SET state='deleted', auto_state=1, keep_snapshot_until=UTC_DATE() + "
+                          f"INTERVAL {KEEP_SNAPSHOT_DAYS} DAY, version=version+1 WHERE id=%s", (r["id"],))
+            done.append((r["id"], "deleted"))
+        elif now >= stop and r["state"] == "active":
+            store.execute("UPDATE servers SET state='stopped', auto_state=1, version=version+1 WHERE id=%s", (r["id"],))
+            done.append((r["id"], "stopped"))
+    for sid, what in done:
+        log.info("dedicated server %s: membership check -> %s", sid, what)
+    if any(what in ("restarted", "stopped", "deleted") for _, what in done):
+        brokers.signal()
+    return done
 
 
 def admin_applied(server_id, applied_state, ip, error):
@@ -299,12 +366,19 @@ def status(s):
     return "Requested: we set it up within 1 business day and message you on Patreon", "warn"
 
 
-def view(s):
+def view(s, name=None):
     """For the API's GET /v1/broker (no secrets in it)."""
     regions = region_names()
-    return {"state": s["state"], "status": s["applied_state"] or "requested", "region": s["region"],
-            "location": regions.get(s["region"], s["region"]), "size": s["size"], "ip": s["public_ip"],
-            "ports": {k: v for k, v in ports(s).items()}, "wss_443": True,
-            "allow_from": s["allow"] or None, "snapshot_hour_utc": s["snapshot_hour"],
-            "message_bytes": s["message_mb"] * 1024 * 1024, "queued_messages": s["queued_messages"],
-            "retain": bool(s["retain"]), "version": s["version"], "applied_version": s["applied_version"]}
+    out = {"state": s["state"], "status": s["applied_state"] or "requested", "address": fqdn(name) if name else None,
+           "region": s["region"], "location": regions.get(s["region"], s["region"]), "size": s["size"],
+           "ip": s["public_ip"], "ports": {k: v for k, v in ports(s).items()}, "wss_443": True,
+           "allow_from": s["allow"] or None, "snapshot_hour_utc": s["snapshot_hour"],
+           "message_bytes": s["message_mb"] * 1024 * 1024, "queued_messages": s["queued_messages"],
+           "retain": bool(s["retain"]), "version": s["version"], "applied_version": s["applied_version"],
+           "membership_ended": None}
+    dates = lapse_dates(s)
+    if dates:
+        out["membership_ended"] = {"since": s["lapsed_at"].strftime("%Y-%m-%d"),
+                                   "stops_on": dates[0].strftime("%Y-%m-%d"),
+                                   "deleted_on": dates[1].strftime("%Y-%m-%d")}
+    return out

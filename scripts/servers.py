@@ -7,9 +7,11 @@ logins, topic permissions and bridges). This script turns a record into everythi
     <root>/servers/<id>/mosquitto.conf   the broker's config (listeners, limits, bridges)
     <root>/servers/<id>/passwd           logins ($7$ hashes, as stored by the control service)
     <root>/servers/<id>/acl              topic permissions per login
-    <root>/servers/<id>/Caddyfile        <name>.maqiatto.com: certificate, Secure WebSocket on 443
+    <root>/servers/<id>/Caddyfile        <name>.d.maqiatto.com: certificate, Secure WebSocket on 443
     <root>/servers/<id>/user-data.yaml   cloud-init: installs mosquitto and Caddy and writes the files above
     <root>/servers/<id>/aws-steps.sh     the AWS commands that create the server (not run by this script)
+    <root>/servers/<id>/aws-stop.sh      ... that stop it (wanted state 'stopped')
+    <root>/servers/<id>/aws-delete.sh    ... that take a final snapshot and delete it (wanted state 'deleted')
 
 Commands:
     servers.py <root> plan [id]     write the files above and print a summary (no secrets, no AWS calls)
@@ -31,8 +33,8 @@ import brokers as hb  # noqa: E402  (scripts/brokers.py: SQL access and the brid
 ROOT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "..")
 hb.ROOT = ROOT
 BASE = os.path.join(ROOT, "servers")
-NAME_DOMAIN = hb.NAME_DOMAIN
-BR5_IP = "52.1.233.201"            # SSH to the servers only from here (same as PRIVATE_PUBLIC_IP)
+SERVER_DOMAIN = "d.maqiatto.com"   # same as SERVER_DOMAIN in control/control/config.py (a Route 53 zone)
+HOST_IP = "52.1.233.201"          # this host: SSH to the servers only from here (same as PRIVATE_PUBLIC_IP)
 REGION_RE = re.compile(r"^[a-z]{2}-[a-z]+-\d$")
 SIZES = {"nano_3_0", "micro_3_0", "small_3_0"}      # same as control/control/servers.py SIZES
 FIXED_PORTS = {22, 80, 443}
@@ -50,6 +52,7 @@ def load():
         "'queued', s.queued_messages, 'retain', s.retain, 'version', s.version, "
         "'applied_version', s.applied_version, 'applied_state', s.applied_state, "
         "'applied_region', s.applied_region, 'public_ip', s.public_ip, 'name', b.name, "
+        "'keep_snapshot_until', s.keep_snapshot_until, "
         "'users', (SELECT JSON_ARRAYAGG(JSON_ARRAY(u.username, u.pw_hash, u.topics)) FROM broker_users u "
         "WHERE u.broker_id = b.id)) FROM servers s JOIN brokers b ON b.id = s.broker_id ORDER BY s.id")
     rows = []
@@ -106,7 +109,7 @@ def render_conf(s):
             listeners.append(f"listener {int(s[key])}\n{extra}")
     bridges = "".join(hb.render_bridge({"id": s["broker_id"]}, br) for br in s["bridges"] if hb.valid_bridge(br))
     bridges = bridges.replace("/mosquitto/config/", "/etc/mosquitto/")
-    return (f"# MaQiaTTo dedicated server {s['id']} ({s['name']}.{NAME_DOMAIN}). Written by scripts/servers.py from\n"
+    return (f"# MaQiaTTo dedicated server {s['id']} ({s['name']}.{SERVER_DOMAIN}). Written by scripts/servers.py from\n"
             f"# the control database; changes here are overwritten.\n"
             f"per_listener_settings false\nallow_anonymous false\n"
             f"password_file /etc/mosquitto/passwd\nacl_file /etc/mosquitto/acl\n\n"
@@ -139,7 +142,7 @@ def render_acl(s):
 
 
 def render_caddy(s):
-    return (f"{s['name']}.{NAME_DOMAIN} {{\n"
+    return (f"{s['name']}.{SERVER_DOMAIN} {{\n"
             f"\treverse_proxy 127.0.0.1:{WS_LOCAL}\n"
             f"}}\n")
 
@@ -163,7 +166,7 @@ systemctl is-active -q mosquitto || systemctl start mosquitto
 def render_user_data(s, files):
     """cloud-init for Ubuntu 24.04: swap, mosquitto (PPA), Caddy (its apt repository), the files, a
     5-minute timer that hands Caddy's certificate to mosquitto. No Docker: 512 MB is too small for it."""
-    fqdn = f"{s['name']}.{NAME_DOMAIN}"
+    fqdn = f"{s['name']}.{SERVER_DOMAIN}"
 
     def block(path, content, mode, owner="root:root"):
         body = "".join(f"      {line}\n" for line in content.splitlines())
@@ -218,20 +221,21 @@ def render_aws_steps(s):
     def port(p, cidrs=v4, ipv6=v6):
         return {"fromPort": p, "toPort": p, "protocol": "tcp", "cidrs": cidrs, "ipv6Cidrs": ipv6}
 
-    ports = [port(80, ["0.0.0.0/0"], ["::/0"]), port(443), port(22, [f"{BR5_IP}/32"], [])]
+    ports = [port(80, ["0.0.0.0/0"], ["::/0"]), port(443), port(22, [f"{HOST_IP}/32"], [])]
     ports += [port(int(s[k])) for k in ("mqtt", "mqtts", "ws", "wss") if s[k] is not None]
-    fqdn = f"{s['name']}.{NAME_DOMAIN}"
+    fqdn = f"{s['name']}.{SERVER_DOMAIN}"
     change = {"Changes": [{"Action": "UPSERT", "ResourceRecordSet": {
         "Name": fqdn, "Type": "A", "TTL": 60, "ResourceRecords": [{"Value": "IPADDR"}]}}]}
     snapshot = {"addOnType": "AutoSnapshot",
                 "autoSnapshotAddOnRequest": {"snapshotTimeOfDay": f"{int(s['snapshot_hour']):02d}:00"}}
     return (f"#!/bin/sh\n# Dedicated server {s['id']} ({fqdn}) in {region}. Review, then run step by step.\n"
-            f"# Needs: AWS credentials with the policy in docs/independence.md, and ZONE_ID (Route 53).\nset -e\n"
+            f"# Needs: the AWS role (docs/aws/servers-role-policy.json) and ZONE_ID ({SERVER_DOMAIN} on Route 53).\nset -e\n"
             f"R={region}\nN={name}\n"
             f"aws lightsail create-instances --region $R --instance-names $N --availability-zone ${{R}}a "
             f"--blueprint-id {BLUEPRINT} --bundle-id {s['size']} --user-data file://user-data.yaml "
             f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n"
             f"aws lightsail allocate-static-ip --region $R --static-ip-name $N-ip\n"
+            f"aws lightsail tag-resource --region $R --resource-name $N-ip --tags key=maqiatto,value=independence\n"
             f"until [ \"$(aws lightsail get-instance-state --region $R --instance-name $N --query state.name "
             f"--output text)\" = running ]; do sleep 10; done\n"
             f"aws lightsail attach-static-ip --region $R --static-ip-name $N-ip --instance-name $N\n"
@@ -244,6 +248,41 @@ def render_aws_steps(s):
             f"aws route53 change-resource-record-sets --hosted-zone-id \"$ZONE_ID\" --change-batch "
             f"\"$(printf '%s' \"$CHANGE\" | sed \"s/IPADDR/$IP/\")\"\n"
             f"echo \"Server $N: $IP. Then record it on the admin page (state running, IP $IP).\"\n")
+
+
+def _record_change(action):
+    """Route 53 change for this server's A record; the current value is read first (DELETE needs it)."""
+    return ("IP=$(aws route53 list-resource-record-sets --hosted-zone-id \"$ZONE_ID\" --query "
+            "\"ResourceRecordSets[?Name=='$FQDN.' && Type=='A'].ResourceRecords[0].Value\" --output text)\n"
+            f"CHANGE='{json.dumps({'Changes': [{'Action': action, 'ResourceRecordSet': {'Name': 'FQDN', 'Type': 'A', 'TTL': 60, 'ResourceRecords': [{'Value': 'IPADDR'}]}}]})}'\n"
+            "[ -n \"$IP\" ] && [ \"$IP\" != None ] && aws route53 change-resource-record-sets --hosted-zone-id \"$ZONE_ID\" "
+            "--change-batch \"$(printf '%s' \"$CHANGE\" | sed \"s/IPADDR/$IP/; s/FQDN/$FQDN/\")\"\n")
+
+
+def render_aws_stop(s):
+    """Stop the server: its disk, static IP and DNS record stay, so Start brings it back as it was."""
+    name, region = f"maqiatto-s{int(s['id'])}", s["applied_region"] or s["region"]
+    return (f"#!/bin/sh\n# Stop dedicated server {s['id']} in {region}. Then record it on the admin page (stopped).\n"
+            f"set -e\nR={region}\nN={name}\n"
+            f"aws lightsail stop-instance --region $R --instance-name $N\n")
+
+
+def render_aws_delete(s):
+    """Final snapshot (kept until keep_snapshot_until), then the server, its static IP and its DNS record go.
+    Lightsail deletes automatic snapshots with the server, so the final one is a manual snapshot."""
+    name, region = f"maqiatto-s{int(s['id'])}", s["applied_region"] or s["region"]
+    keep = str(s.get("keep_snapshot_until") or "")[:10] or "(30 days from today)"
+    return (f"#!/bin/sh\n# Delete dedicated server {s['id']} in {region}, keeping a final snapshot until {keep}.\n"
+            f"# Needs ZONE_ID (Route 53, {SERVER_DOMAIN}). Then record it on the admin page (deleted).\nset -e\n"
+            f"R={region}\nN={name}\nFQDN={s['name']}.{SERVER_DOMAIN}\n"
+            f"aws lightsail create-instance-snapshot --region $R --instance-name $N --instance-snapshot-name $N-final "
+            f"--tags key=maqiatto,value=independence key=delete-after,value={keep if keep[:1].isdigit() else 'set-me'}\n"
+            f"until [ \"$(aws lightsail get-instance-snapshot --region $R --instance-snapshot-name $N-final --query "
+            f"instanceSnapshot.state --output text)\" = available ]; do sleep 15; done\n"
+            f"aws lightsail delete-instance --region $R --instance-name $N --force-delete-add-ons\n"
+            f"aws lightsail release-static-ip --region $R --static-ip-name $N-ip\n"
+            + _record_change("DELETE")
+            + f"echo \"Deleted $N. Delete snapshot $N-final after {keep}.\"\n")
 
 
 def write(path, data, mode=0o600):
@@ -263,7 +302,7 @@ def plan(only=None):
     os.makedirs(BASE, mode=0o700, exist_ok=True)
     os.chmod(BASE, 0o700)
     for s in rows:
-        head = (f"server {s['id']}: {s['name'] or '?'}.{NAME_DOMAIN}, {s['region']}, {s['size']}, wanted "
+        head = (f"server {s['id']}: {s['name'] or '?'}.{SERVER_DOMAIN}, {s['region']}, {s['size']}, wanted "
                 f"{s['state']}, exists {s['applied_state'] or 'nothing yet'} (v{s['applied_version']}/{s['version']})")
         problems = check(s)
         if problems:
@@ -274,6 +313,10 @@ def plan(only=None):
                  "Caddyfile": render_caddy(s)}
         files["user-data.yaml"] = render_user_data(s, files)
         files["aws-steps.sh"] = render_aws_steps(s)
+        if s["state"] == "stopped":
+            files["aws-stop.sh"] = render_aws_stop(s)
+        if s["state"] == "deleted":
+            files["aws-delete.sh"] = render_aws_delete(s)
         for fname, data in files.items():
             write(os.path.join(d, fname), data, 0o700 if fname.endswith(".sh") else 0o600)
         listeners = ", ".join(f"{k} {s[k]}" for k in ("mqtt", "mqtts", "ws", "wss") if s[k] is not None)
@@ -282,6 +325,9 @@ def plan(only=None):
               f"snapshot {int(s['snapshot_hour']):02d}:00 UTC\n  logins {len(s['users'])}, bridges "
               f"{len(s['bridges'])}; files in {d}\n  user data {size} bytes"
               + (" (over Lightsail's 16 KB: copy the bridge certificates over SSH instead)" if size > 16000 else ""))
+        todo = {"stopped": "aws-stop.sh", "deleted": "aws-delete.sh"}.get(s["state"])
+        if todo and s["applied_state"] not in (None, s["state"]):
+            print(f"  to do: {todo}")
     return 0
 
 

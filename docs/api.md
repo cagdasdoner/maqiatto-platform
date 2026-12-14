@@ -37,7 +37,7 @@ control service.
 - The API writes the same tables as the patron page, through the same functions in `control/brokers.py`.
   Every rule is checked in one place, the host re-checks what it writes, and the bridges' egress filter
   applies as usual. The API can do nothing the page can't.
-- Independence servers will not expose an API of their own: their agent will listen only to br5.
+- Independence servers will not expose an API of their own: their agent will listen only to the main host.
 
 ## Authentication
 
@@ -102,7 +102,7 @@ Errors are `{"error": {"code": "...", "message": "..."}}`; codes don't change.
 | Method | Path | Scope | Body | Answer |
 |---|---|---|---|---|
 | GET | `/v1/token` | any | | this token's name, scopes, broker, expiry |
-| GET | `/v1/broker` | read | | id, state, status, host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup, `server` (the dedicated server: location, IP, listeners, settings; null without one) |
+| GET | `/v1/broker` | read | | id, state, status, host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup, `server` (the dedicated server: address, location, IP, listeners, settings, and `membership_ended` with its stop and delete dates; null without one) |
 | GET | `/v1/broker/logins` | read | | `[{"username"}]` |
 | POST | `/v1/broker/logins` | logins | `{"username", "password"}` | 201 |
 | PUT | `/v1/broker/logins/{username}/password` | logins | `{"password"}` | 202 |

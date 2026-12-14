@@ -231,7 +231,7 @@ def broker_view(b, ctx):
                    "requests_per_minute": _limit_or_none(lim.get("api_per_min")),
                    "writes_per_minute": _limit_or_none(lim.get("api_writes_per_min")),
                    "bridge_changes_per_day": _limit_or_none(lim.get("restarts_per_day"))},
-        "server": servers.view(server) if server else None,
+        "server": servers.view(server, b["name"]) if server else None,
     }
 
 

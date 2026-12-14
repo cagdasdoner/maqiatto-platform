@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 
-from . import accounts, brokers, config, mailer, patreon, store
+from . import accounts, brokers, config, mailer, patreon, servers, store
 
 log = logging.getLogger("sync")
 jobs = queue.Queue()
@@ -180,6 +180,7 @@ def full_sync():
         n += 1
     sync_perks()
     brokers.sync_plans()
+    servers.sync_memberships()
     # The audit log keeps 90 days, except bridge changes, which are kept for good: they record where a
     # broker connected to, in case of an abuse report.
     store.execute("DELETE FROM audit_log WHERE at < UTC_TIMESTAMP() - INTERVAL 90 DAY AND action NOT LIKE 'bridge.%%'")
@@ -200,6 +201,7 @@ def handle_event(event_id, event, member_id, payload):
             save_member(payload.get("data") or {"id": member_id}, {}, deleted=True)
         sync_perks()
         brokers.sync_plans()
+        servers.sync_memberships()
         store.execute("UPDATE events SET processed=1 WHERE id=%s", (event_id,))
     except Exception:
         log.exception("webhook event %s (%s) for member %s failed; next full sync will catch up",

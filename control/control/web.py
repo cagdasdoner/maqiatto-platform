@@ -800,8 +800,9 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
     if not s:
         out.append("<div class=between><h2>Your dedicated server</h2><span class='tag brew'>Included</span></div>"
                    "<p>Your tier includes a server of your own, in the location you choose: its own IP address, "
-                   "nothing shared with anyone. It runs your broker with the same logins, bridges and address, and "
-                   "adds settings a shared host can't offer:</p><ul><li>the ports you choose, such as the standard "
+                   "nothing shared with anyone. It runs your broker with the same logins and bridges at its own "
+                   f"address, <code>{e(servers.fqdn(b['name'] or 'yourname'))}</code>, and adds settings a shared "
+                   "host can't offer:</p><ul><li>the ports you choose, such as the standard "
                    "1883 and 8883</li><li>topic permissions for each login</li><li>which IP addresses may connect"
                    "</li><li>a daily snapshot of the whole server, the last 7 kept</li></ul>")
         if error:
@@ -815,9 +816,8 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
                    "<form method=post class=stack><input type=hidden name=action value=server-request>"
                    + _server_fields(None, form, name_needed=not b["name"])
                    + "<label class=agree><input type=checkbox name=s_agree value=1 required><span>I understand how the "
-                   f"move works: my server is set up {e(how)}. My broker here keeps running until then; after that, "
-                   f"my address points to the server, so devices using it reconnect by themselves. Devices that use "
-                   f"{e(config.PRIVATE_HOST)} and its ports need the new address and ports.</span></label>"
+                   f"move works: my server is set up {e(how)}. My broker here keeps running as well, so I move my "
+                   f"devices to the server's address and ports when I'm ready.</span></label>"
                    "<button type=submit class=btn>Request my server</button></form></details>")
         return "".join(out) + "</section>"
     text, cls = servers.status(s)
@@ -829,7 +829,14 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
         out.append(msg(e(error), "bad"))
     if ok:
         out.append(msg(e(ok), "ok"))
-    host = brokers.fqdn(b["name"]) if b["name"] else "-"
+    dates = servers.lapse_dates(s)
+    if dates:
+        stop, delete = (f"{d.day} {d:%B %Y}" for d in dates)
+        out.append(msg(("Your server is stopped because your membership no longer includes it. " if s["state"] == "stopped"
+                        else f"Your membership no longer includes a dedicated server, so the server stops on {stop}. ")
+                       + f"It is deleted on {delete}. Rejoin the Barista tier before then and it starts again "
+                         "as it was.", "warn"))
+    host = servers.fqdn(b["name"]) if b["name"] else "-"
     label, spec = servers.SIZES.get(s["size"], (s["size"], ""))
     region = servers.region_names().get(s["region"], s["region"])
     moving = s["applied_region"] and s["applied_region"] != s["region"]
@@ -1731,7 +1738,9 @@ def _admin_servers(known):
     how = ("scripts/servers.py applies them" if servers.automated() else
            "set up by hand for now: run <code>maqctl servers plan</code> on the host for the exact settings and "
            "cloud-init, create the server, then record it here")
-    out = [f"<section class=card><h2>Dedicated servers</h2><p class=muted>Requests from tiers in SERVER_TIERS; {how}.</p>"]
+    out = [f"<section class=card><h2>Dedicated servers</h2><p class=muted>Requests from tiers in SERVER_TIERS; {how}. "
+           f"When a membership no longer includes a server, it is stopped after {servers.STOP_AFTER_DAYS} days and "
+           f"deleted after {servers.DELETE_AFTER_DAYS}; Start gives it another {servers.STOP_AFTER_DAYS} days.</p>"]
     if not rows:
         return "".join(out) + "<p>None yet.</p></section>"
     regions = servers.region_names()
@@ -1747,10 +1756,19 @@ def _admin_servers(known):
         exists = (f"{e(r['applied_state'] or 'nothing yet')} (v{e(r['applied_version'])}/{e(r['version'])})"
                   + (f"<br>{e(r['public_ip'])} in {e(r['applied_region'])}" if r["public_ip"] else "")
                   + (f"<br><span class=bad>{e(r['apply_error'])}</span>" if r["apply_error"] else ""))
+        dates = servers.lapse_dates(r)
+        if r["state"] == "deleted" and r["keep_snapshot_until"]:
+            wanted_note = (f"<br><span class=muted>take a final snapshot first; keep it until "
+                           f"{r['keep_snapshot_until']:%d %b %Y}</span>")
+        elif dates:
+            wanted_note = (f"<br><span class=bad>membership ended {r['lapsed_at']:%d %b}: stops {dates[0]:%d %b}, "
+                           f"deleted {dates[1]:%d %b}</span>")
+        else:
+            wanted_note = ""
         ops = {"active": [("stop", "Stop")], "stopped": [("start", "Start"), ("delete", "Delete")]}.get(r["state"], [])
         buttons = "".join(
             f"<form method=post action=/patreon/admin/server style='display:inline'"
-            + (" onsubmit=\"return confirm('Delete this server? Its snapshots are kept 30 days.')\"" if op == "delete" else "")
+            + (" onsubmit=\"return confirm('Delete this server? Take a final snapshot first; keep it 30 days.')\"" if op == "delete" else "")
             + f"><input type=hidden name=server_id value='{r['id']}'><input type=hidden name=op value='{op}'>"
             f"<button class='btn sm secondary'>{label}</button></form> " for op, label in ops)
         if not servers.automated():
@@ -1763,9 +1781,9 @@ def _admin_servers(known):
                         f"<button class='btn sm'>Save</button></form></details>")
         out.append(f"<tr><td>{r['id']}</td><td>{e(r['full_name'])}<br><span class=muted>{e(tier)} &middot; "
                    f"{e(STATUS_TEXT.get(r['patron_status'], r['patron_status']))} &middot; broker {r['broker_id']}"
-                   f"</span></td><td>{e(brokers.fqdn(r['name'])) if r['name'] else '-'}</td>"
+                   f"</span></td><td>{e(servers.fqdn(r['name'])) if r['name'] else '-'}</td>"
                    f"<td>{e(regions.get(r['region'], r['region']))}<br><span class=muted>{e(r['size'])}</span></td>"
-                   f"<td>{e(ls)}</td><td>{settings}</td><td>{e(r['state'])}</td><td>{exists}</td><td>{buttons}</td></tr>")
+                   f"<td>{e(ls)}</td><td>{settings}</td><td>{e(r['state'])}{wanted_note}</td><td>{exists}</td><td>{buttons}</td></tr>")
     return "".join(out) + "</table></div></section>"
 
 

@@ -79,7 +79,7 @@ def broker_ports(broker_id):
 
 
 # Tiers in NAME_TIERS: their broker can have its own name <name>.NAME_DOMAIN. DNS has a wildcard
-# record pointing at br5's public IP; Caddy gets each name's certificate and passes Secure WebSocket
+# record pointing at the host's public IP (br5's); Caddy gets each name's certificate and passes Secure WebSocket
 # on port 443 to the broker.
 NAME_DOMAIN = os.environ.get("NAME_DOMAIN", "maqiatto.com")
 PRIVATE_PUBLIC_IP = os.environ.get("PRIVATE_PUBLIC_IP", "52.1.233.201")
@@ -97,6 +97,9 @@ def server_tiers():
 # True once scripts/servers.py creates servers by itself; until then the admin sets them up by hand
 # and the patron page says it takes up to a business day.
 SERVERS_AUTOMATED = os.environ.get("SERVERS_AUTOMATED", "false").strip().lower() in ("true", "1", "yes", "on")
+# Dedicated servers get <name>.SERVER_DOMAIN: a sub-zone delegated to Route 53 (docs/independence.md),
+# so the main maqiatto.com zone stays at GoDaddy and the AWS role can only touch server records.
+SERVER_DOMAIN = os.environ.get("SERVER_DOMAIN", "d.maqiatto.com")
 
 
 def private_plans():

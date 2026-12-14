@@ -165,7 +165,9 @@ SCHEMA = [
     # One row per broker that has (or asked for) a dedicated server. state is what should be
     # (active/stopped/deleted); version goes up on every change. applied_* is written by the host
     # (or the admin page while servers are set up by hand): applied_state is creating, running,
-    # moving, stopped, deleted or error.
+    # moving, stopped, deleted or error. When the membership no longer includes a server, lapsed_at
+    # records since when; servers.sync_memberships() stops it after 7 days and deletes it after 30
+    # (auto_state=1 marks those changes), keeping a final snapshot until keep_snapshot_until.
     """CREATE TABLE IF NOT EXISTS servers (
         id INT AUTO_INCREMENT PRIMARY KEY,
         broker_id INT NOT NULL UNIQUE,
@@ -190,7 +192,10 @@ SCHEMA = [
         applied_at DATETIME NULL,
         apply_error VARCHAR(500) NULL,
         public_ip VARCHAR(45) NULL,
-        snapshot_at DATETIME NULL)""",
+        snapshot_at DATETIME NULL,
+        lapsed_at DATETIME NULL,
+        auto_state TINYINT NOT NULL DEFAULT 0,
+        keep_snapshot_until DATE NULL)""",
     # Per-login topic permissions, used on dedicated servers (mosquitto acl_file). JSON
     # [{"topic", "access": read|write|readwrite}]; NULL = every topic.
     "ALTER TABLE broker_users ADD COLUMN IF NOT EXISTS topics TEXT NULL",
