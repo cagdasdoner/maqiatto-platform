@@ -49,6 +49,9 @@ services:
       # Links in the site's emails (confirmation, password reset). The mail itself goes through SES:
       # SES_SMTP_HOST/PORT/USER/PASS (and MAIL_FROM, CONTACT_TO) come from secrets.env.
       SITE_URL: https://${PUBLIC_HOST}
+      # "no": new accounts work at once, without the confirmation email. Only while mail can't reach
+      # everyone (SES sandbox); the default asks every new account to confirm its address.
+      SIGNUP_CONFIRM: ${SIGNUP_CONFIRM:-yes}
       MQTT_DB_HOST: mariadb
       MQTT_DB: ${MQTT_DB}
       MQTT_DB_USER: ${TENANT}_app

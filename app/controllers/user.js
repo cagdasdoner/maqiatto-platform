@@ -157,7 +157,10 @@ exports.postSignup = (req, res) => {
   if (!guard.allow(`signup:${ip}`, 5, 3600e3)) {
     return fail('Too many sign-ups from your network. Please try again in an hour.');
   }
-  if (!mailer.configured()) {
+  // SIGNUP_CONFIRM=no: accounts work at once, without the confirmation email (as before it existed).
+  // Only for while mail can't reach everyone, e.g. SES still in its sandbox.
+  const confirm = process.env.SIGNUP_CONFIRM !== 'no';
+  if (confirm && !mailer.configured()) {
     return fail('Sign-up is closed for a moment. Please try again later.');
   }
 
@@ -178,6 +181,31 @@ exports.postSignup = (req, res) => {
         }
         if (existing) {
           return fail('Account with that email address already exists.');
+        }
+        if (!confirm) {
+          // No emailVerified field: such an account counts as confirmed, like the ones made before.
+          const direct = new User({ email, password: req.body.password, brokerUser: email });
+          return direct.save()
+            .then(() => mqttDB.addMosquittoUserHash(email, mqttDB.brokerHash(req.body.password)))
+            .then((ok) => {
+              if (ok) { return null; }
+              // No broker login (taken already?): take the account back so the address can try again.
+              return User.deleteOne({ _id: direct._id }).catch(() => {}).then(() => {
+                throw new Error('broker login not created');
+              });
+            })
+            .then(() => new Promise((resolve, reject) => {
+              req.logIn(direct, (err) => (err ? reject(err) : resolve()));
+            }))
+            .then(() => {
+              req.flash('success', { msg: 'Your account and broker login are ready. Welcome!' });
+              res.send({ success: true, next: '/examples' });
+            })
+            .catch((e) => {
+              console.error('sign-up failed:', e.message);
+              fail(e.code === 11000 ? 'Account with that email address already exists.'
+                : 'Something went wrong. Please try again.');
+            });
         }
         const user = new User({
           email,

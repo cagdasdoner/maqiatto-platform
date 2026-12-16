@@ -35,14 +35,14 @@
       "Sid": "DnsOnlyServerRecords",
       "Effect": "Allow",
       "Action": ["route53:ChangeResourceRecordSets"],
-      "Resource": "arn:aws:route53:::hostedzone/ZONE_ID",
+      "Resource": "arn:aws:route53:::hostedzone/Z079148538MIWQ44VCM1H",
       "Condition": {"ForAllValues:StringEquals": {"route53:ChangeResourceRecordSetsRecordTypes": ["A", "AAAA"]}}
     },
     {
       "Sid": "DnsRead",
       "Effect": "Allow",
       "Action": ["route53:ListResourceRecordSets", "route53:GetHostedZone"],
-      "Resource": "arn:aws:route53:::hostedzone/ZONE_ID"
+      "Resource": "arn:aws:route53:::hostedzone/Z079148538MIWQ44VCM1H"
     },
     {
       "Sid": "DnsChangeStatus",

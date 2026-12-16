@@ -83,7 +83,7 @@ Check the prices on the AWS pages before launch.
 - **IAM policy** (least privilege): [aws/servers-role-policy.json](aws/servers-role-policy.json).
   - Lightsail: read anything; create only servers tagged `maqiatto=independence`; start, stop, delete,
     firewall, snapshots and static IPs only on resources with that tag.
-  - Route 53: A/AAAA records in the `d.maqiatto.com` zone only (ZONE_ID in the file), so the role can't
+  - Route 53: A/AAAA records in the `d.maqiatto.com` zone only (zone Z079148538MIWQ44VCM1H), so the role can't
     touch maqiatto.com itself, its mail records or anything else in the account.
 - **Ending a membership** (decided 2026-12-14; `servers.sync_memberships()` after every Patreon sync).
   When the membership no longer includes a server (ended, payment declined, or a lower tier):
