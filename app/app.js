@@ -180,6 +180,7 @@ app.post('/reset/:token', userController.postReset);
 app.get('/signup', userController.getSignup);
 app.post('/signup', userController.postSignup);
 app.get('/verify', userController.getVerifySent);
+app.post('/verify', userController.postVerifyResend);
 app.get('/verify/:token', userController.getVerify);
 app.post('/verify/:token', userController.postVerify);
 app.get('/contact', contactController.getContact);

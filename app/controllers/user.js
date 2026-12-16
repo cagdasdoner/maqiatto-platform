@@ -84,11 +84,11 @@ exports.postLogin = (req, res, next) => {
     if (user.emailVerified === false) {
       // The right password proves the account is theirs: send a fresh link (within the backoff).
       return sendVerification(user).then((r) => {
+        req.session.verifyEmail = user.email;   // the /verify page offers "send it again" for this account
         req.flash('info', { msg: r.sent
           ? `Please confirm your email first. We have sent a new link to ${user.email}; check your spam folder too.`
-          : `Please confirm your email first: use the link we sent to ${user.email} (check your spam folder). `
-            + `You can ask for a new one by logging in again in ${guard.waitText(r.wait)}.` });
-        res.redirect('/login');
+          : `Please confirm your email first: use the link we sent to ${user.email} (check your spam folder).` });
+        res.redirect('/verify');
       }).catch((e) => {
         console.error('verification mail failed:', e.message);
         req.flash('errors', { msg: 'Please confirm your email first. We could not send a new link right now; please try again later.' });
@@ -239,8 +239,52 @@ exports.postSignup = (req, res) => {
  * GET /verify
  * "Check your inbox" after sign-up.
  */
-exports.getVerifySent = (req, res) => {
-  res.render('account/verify', { title: 'Confirm your email', state: 'sent', email: req.session.verifyEmail });
+exports.getVerifySent = (req, res, next) => {
+  const email = req.session.verifyEmail;
+  const show = (wait) => res.render('account/verify', {
+    title: 'Confirm your email', state: 'sent', email, canResend: wait !== null, waitSec: Math.ceil((wait || 0) / 1000)
+  });
+  if (!email) { return show(null); }
+  User.findOne({ email, emailVerified: false })
+    .then((user) => show(user ? guard.mailWait(user.verifySentAt, user.verifySends) : null))
+    .catch(next);
+};
+
+/**
+ * POST /verify
+ * "Send the email again", for the account this browser signed up (or tried to log in) with. The
+ * per-account waits (1, 5, 15 minutes, 1 hour; 5 a day) apply here as everywhere else.
+ */
+exports.postVerifyResend = (req, res, next) => {
+  const email = req.session.verifyEmail;
+  const back = () => res.redirect('/verify');
+  if (!email) {
+    req.flash('info', { msg: 'Log in with your email and password to get a new confirmation link.' });
+    return res.redirect('/login');
+  }
+  if (!guard.allow(`resend:${guard.clientIp(req)}`, 10, 3600e3)) {
+    req.flash('errors', { msg: 'Too many requests. Please try again in an hour.' });
+    return back();
+  }
+  User.findOne({ email, emailVerified: false })
+    .then((user) => {
+      if (!user) {
+        delete req.session.verifyEmail;
+        req.flash('info', { msg: 'This email is confirmed already. Log in to continue.' });
+        return res.redirect('/login');
+      }
+      return sendVerification(user).then((r) => {
+        req.flash(r.sent ? 'success' : 'errors', { msg: r.sent
+          ? `We have sent a new link to ${email}. Links in earlier emails no longer work.`
+          : `Please wait ${guard.waitText(r.wait)} before asking for another email.` });
+        back();
+      });
+    })
+    .catch((e) => {
+      console.error('verification mail failed:', e.message);
+      req.flash('errors', { msg: 'We could not send the email right now. Please try again later.' });
+      back();
+    });
 };
 
 /**

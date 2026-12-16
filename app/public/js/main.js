@@ -226,3 +226,20 @@ document.addEventListener('DOMContentLoaded', function () {
     try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* private mode: hidden for this page only */ }
   });
 })();
+
+// "Send the email again" on /verify: disabled, with a countdown, until the next email is allowed
+// (the server checks the same waits).
+(function () {
+  var btn = document.querySelector('[data-resend]');
+  if (!btn) { return; }
+  var label = btn.textContent, left = parseInt(btn.getAttribute('data-wait') || '0', 10);
+  var tick = function () {
+    if (left <= 0) { btn.disabled = false; btn.textContent = label; return; }
+    var m = Math.floor(left / 60), s = left % 60;
+    btn.disabled = true;
+    btn.textContent = label + ' in ' + (m ? m + ':' + (s < 10 ? '0' : '') + s : s + ' s');
+    left -= 1;
+    setTimeout(tick, 1000);
+  };
+  tick();
+})();
