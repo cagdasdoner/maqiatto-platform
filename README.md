@@ -26,7 +26,9 @@ need no extra IP or DNS name.
 ## Layout
 - `app/` – the web app (hackathon-starter fork), one image for every tenant. Behaviour differences are env flags
   (`RUN_DEDICATED`, `SHOW_SIGNUP`, `SHOW_BROKER_STATS`, public host/ports).
-- `mosquitto/` – mosquitto 2.0.18 + mosquitto-go-auth (MySQL backend, reads the existing `PBKDF2$sha256$901$…` hashes).
+- `mosquitto/` – mosquitto 2.0.23 + mosquitto-go-auth 3.0.0 (MySQL backend, reads the existing `PBKDF2$sha256$901$…` hashes).
+  `base/` compiles both (`maqiatto/mosquitto-base:<version>`, built off the host); the image on top only adds the
+  template and entrypoint. See "Broker upgrade to 2.0.23".
 - `core/` – caddy, mariadb 10.11, mongo 4.4 (4.4 because the app's Mongo drivers need the legacy wire protocol).
 - `tenant/compose.yml` – template for one tenant (broker + web), started as compose project `mq-<tenant>`.
 - `control/` – Patreon service (Python): webhook + sync, patrons' private pages, admin overview. See below.
@@ -168,7 +170,7 @@ br5 account can read another's traffic. First levels that two accounts already s
 ### Private brokers (`mqc-<n>`)
 Every new patron of a tier in `PRIVATE_PLANS` (`control/compose.yml`, `tier:connections per port:MB`) gets
 their own broker instead of an account on the shared br5 broker:
-- Broker *n* is the container `mqc-<n>` (`eclipse-mosquitto:2.0.22`, host network) listening on br5's private
+- Broker *n* is the container `mqc-<n>` (`eclipse-mosquitto:2.0.23`, host network) listening on br5's private
   IP, so clients use `br5.maqiatto.com` with its Let's Encrypt certificate. Ports: `20000 + 10n` MQTT,
   `+1` MQTT over TLS, `+2` WebSocket, `+3` Secure WebSocket (n = 1..999; broker 1 = 20010-20013). Slots
   are never reused. **The EC2 security group must allow TCP 20000-29999.**
@@ -271,6 +273,36 @@ CPU/memory limits and its own broker process. Tenants share one Docker network.
 2. Elastic IPs → Allocate → Associate → Instance = this host (i-0e7c3f2257850e731), Private IP = the new one.
 3. On the host: `sudo maqctl add-ip <private-ip>` (configures it now and at boot), put it in
    `BIND_IP=` of the tenant, `sudo maqctl up <tenant>`.
+
+## Broker upgrade to 2.0.23 (2026-12-16)
+Mosquitto 2.0.23 (released 2026-11-17 with 2.1.4) carries the security fixes of 2.0.19 and 2.0.21 (a memory
+leak any logged-in client can trigger with crafted SUBSCRIBEs, a further fix for CVE-2023-28366, a bridge
+crash), the secure websockets fixes of 2.0.22, and crash fixes for OpenSSL and persistence in 2.0.23. We stay
+on the 2.0 series: 2.1 rewrote websockets (2.1.3 fixed a remote-code-execution bug in it, 2.1.4 a password
+regression of 2.1.3), deprecates `password_file`/`acl_file`, and go-auth, archived upstream, is untested there.
+- go-auth's last image stops at mosquitto 2.0.18, so `mosquitto/base/Dockerfile` builds the same plugin
+  (tag 3.0.0, pinned commit) against 2.0.23 (sha256 as the official image), on Debian 12 as before.
+  Build it on a PC and load it on the host:
+  ```
+  docker build --platform linux/amd64 -t maqiatto/mosquitto-base:2.0.23 mosquitto/base
+  docker save maqiatto/mosquitto-base:2.0.23 | gzip -1 | ssh <host> 'gunzip | sudo docker load'
+  sudo maqctl build        # on the host: maqiatto/mosquitto:latest and :2.0.23 (quick, adds files only)
+  ```
+- Tenants use `maqiatto/mosquitto:${BROKER_TAG:-latest}`. Rollback: `BROKER_TAG=2.0.18` in tenant.env,
+  `sudo maqctl up <t> mosquitto` (the old image is kept as `maqiatto/mosquitto:2.0.18`).
+- Done: **dedicated** at 16:20 UTC and **free** at 16:36 UTC (e2e 14/14 and 16/16; about 95% of clients back
+  within a minute). Private brokers: `scripts/brokers.py` IMAGE is `eclipse-mosquitto:2.0.23` (tested: logins,
+  TLS, WS/WSS, bridge).
+- Since 2.0.20 the broker checks the MQTT v5 Response Topic of every stored message and refuses to start
+  ("Couldn't open database") if one is invalid. Free's mosquitto.db had one: a retained message on
+  one user's `<email>/dev/available/` from an MQTTX client, with an empty Response Topic and Content Type.
+  At 16:34 UTC it was republished with the same payload (`offline`), retained, without properties, by a
+  temporary superuser (deleted). **Before any future upgrade, test-load a copy of each tenant's mosquitto.db
+  with the new version** (a sandbox container on the `maqiatto` network plus `BROKER=... IMG=... e2e.sh`).
+- Behaviour change for clients: 2.0.20+ disconnects a client that publishes with an invalid (e.g. empty)
+  Response Topic, as MQTT 5 requires. Old MQTTX versions did that.
+- `scripts/e2e.sh` takes `BROKER=<alias> IMG=<image>` to test a sandbox broker, and checks the perk rule on
+  `ACL_MODE=prefix` tenants.
 
 ## Migration history (done)
 - 2026-11-12: dedicated (11:47 UTC) and free (11:53 UTC) moved from their legacy servers (br5 in

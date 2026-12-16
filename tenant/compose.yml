@@ -5,7 +5,9 @@
 
 services:
   mosquitto:
-    image: maqiatto/mosquitto:latest
+    # BROKER_TAG (tenant.env) keeps a tenant on an older broker image, e.g. while its persistence
+    # file can't be loaded by the new version yet.
+    image: maqiatto/mosquitto:${BROKER_TAG:-latest}
     restart: unless-stopped
     env_file:
       - ../tenants/${TENANT}/secrets.env

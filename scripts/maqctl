@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # maqctl - operate the MaQiaTTo container platform on this host. Run as root (sudo).
 #
-#   maqctl build                         build maqiatto/web and maqiatto/mosquitto images
+#   maqctl build                         build maqiatto/web and maqiatto/mosquitto images (needs mosquitto-base)
 #   maqctl core-up [service...]          start shared core (caddy, mariadb, mongo)
 #   maqctl tenant-init <t>               create secrets, DB schema/users, mongo user, certs
 #   maqctl up|down|restart|ps|logs <t>   manage a tenant's containers
@@ -177,7 +177,10 @@ EOF
 
 cmd_build() {
   docker build -t maqiatto/web:latest "$ROOT/app"
-  docker build -t maqiatto/mosquitto:latest "$ROOT/mosquitto"
+  # Needs maqiatto/mosquitto-base:<version> on the host (compiled elsewhere, see mosquitto/base/Dockerfile).
+  # Tagged :latest and :<version>; a tenant can stay on an older tag with BROKER_TAG in tenant.env.
+  local v; v=$(sed -n 's/^ARG MOSQUITTO_BASE=//p' "$ROOT/mosquitto/Dockerfile")
+  docker build -t maqiatto/mosquitto:latest -t "maqiatto/mosquitto:$v" "$ROOT/mosquitto"
 }
 
 cmd_core_up() {

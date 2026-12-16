@@ -40,7 +40,7 @@ import time
 
 ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
                        else os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-IMAGE = "eclipse-mosquitto:2.0.22"
+IMAGE = "eclipse-mosquitto:2.0.23"
 PORT_BASE, PORT_STEP = 20000, 10   # same as control/control/config.py
 CERT_TENANT = "dedicated"          # brokers are reached as br5.maqiatto.com, on br5's IP
 MAX_PACKET = 1024 * 1024           # same as MAX_PACKET_MB in control/control/brokers.py
