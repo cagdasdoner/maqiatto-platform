@@ -1,6 +1,7 @@
-# Supporters with Independence: dedicated servers (plan)
+# Supporters with Independence: dedicated servers
 
-Status: **ready for requests, set up by hand**. Nothing creates servers on AWS by itself yet.
+Status: **automated** (`servers.py apply`, built and tested on real servers 2026-12-16). It acts only
+while `SERVERS_AUTOMATED=true`; with it false, servers are set up by hand as below.
 
 Built (2026-12-12):
 - **Patron page** (tiers in `SERVER_TIERS`): a "Your dedicated server" card. The patron requests a server
@@ -20,12 +21,43 @@ Built (2026-12-12):
 - **Host**: `maqctl servers plan [id]` (`scripts/servers.py`) writes `servers/<id>/`: mosquitto.conf,
   passwd, acl, Caddyfile, the launch script `user-data.sh` and `aws-steps.sh` (the exact AWS CLI commands),
   plus `aws-stop.sh` or `aws-delete.sh` when a server should be stopped or deleted.
-  None of it has run on a real server yet.
 
 Until a patron asks: the request appears on the admin page, the operator runs `maqctl servers plan`,
 creates the server with `aws-steps.sh` (or the Lightsail console), then records it as running with its IP.
-`SERVERS_AUTOMATED=true` changes the page's promise from "1 business day" to "15 minutes"; set it only
-when `servers.py apply` exists.
+`SERVERS_AUTOMATED=true` (control/compose.yml) changes the page's promise from "1 business day" to
+"15 minutes", hides the admin page's *Record* form, and lets `maqctl servers-apply` act.
+
+Built 2026-12-16, **`servers.py apply`** (cron every minute, `maqctl servers-apply`, one at a time
+through flock; log `/var/log/maqiatto-servers.log`). Each run compares every `servers` row with what
+exists on AWS (found by the tags `maqiatto=independence` and `server=<id>`) and does the next step:
+- **create**: static IP, DNS, instance with the launch script, firewall, daily snapshots. Ready in about
+  2 minutes;
+- **change**: writes mosquitto.conf, passwd, acl and bridge certificates over SSH (Lightsail's temporary
+  SSH certificate, port 22 open only to the main host). Logins and topics reload mosquitto, listeners and
+  bridges restart it. If mosquitto won't start with the new files, the previous ones go back and the
+  error is recorded. Firewall changes go to Lightsail;
+- **move** (another region or size): a new server `maqiatto-s<id>-v<version>` with its own IP. When it
+  answers, mosquitto's stored data (retained messages, sessions) is copied from the old server, then the
+  old one and its IP are deleted. The name follows the new IP, so clients reconnect once. Took 158 s;
+- **stop / start**: 25 s each, then the settings are pushed again;
+- **delete**: final snapshot (tag `kind=final`, `delete-after`, more than 10 minutes), delete the
+  server, release its IP, remove the DNS record. Snapshots past their date are deleted hourly;
+- **restore**: an active row whose server was deleted comes back from the newest final snapshot in that
+  region, with a new IP; the snapshot is deleted once it runs.
+
+While anything is in progress a run keeps going for about 40 seconds, 10 seconds apart. A server is
+healthy when its listeners accept TCP and the TLS ones show a valid certificate for its name. Errors go
+to `apply_error` and the patron sees "not running right now"; the same server is retried after 5
+minutes or at once when its settings change. A server that worked before and stops answering gets
+its settings pushed again, which also starts a broker that is down.
+
+Alerts (SES, from `control/secrets.env`: `SES_SMTP_*`, `MAIL_FROM`, `ALERT_TO`) go to the operator for
+ready, moved, restored, stopped, deleted and each new error, at most 30 a day. At most 10 servers
+(`MAX_SERVERS`); more wait as errors until the limit is raised. State between runs:
+`servers/state.json`.
+
+Tested: `apply --test FILE` reads rows from a JSON file instead of the database and writes results back
+to it, against real AWS.
 
 ## What the patron gets
 
@@ -51,9 +83,9 @@ Check the prices on the AWS pages before launch.
 - Ubuntu 24.04 with a 1 GB swap file. **No Docker on the server**: on 512 MB, Docker would take about 100 MB.
   Instead the server runs:
   - mosquitto 2.0.x from the Mosquitto PPA;
-  - Caddy from its apt repository;
-  - the agent (Python standard library) as a systemd service.
-  All three are installed by the launch script (`user-data.sh`) when the server is created. Lightsail
+  - Caddy from its apt repository (the certificate; a timer copies it to mosquitto).
+  Both are installed by the launch script (`user-data.sh`) when the server is created. There is no agent:
+  settings arrive over SSH from the main host, and the API is the central one ([api.md](api.md)). Lightsail
   runs user data as a shell script (it puts its own script in front), so it is not `#cloud-config`.
 - Lightsail firewall:
   - TCP 80, 443 and 1024-65535 from anywhere;
@@ -74,7 +106,7 @@ Check the prices on the AWS pages before launch.
     when it boots and Caddy's certificate is issued at the first try;
   - creates the instance with the launch script as user data, then attaches the static IP;
   - sets the firewall and enables automatic snapshots;
-  - waits for the agent's `/api/v1/status`;
+  - waits until the listeners answer;
   - records the result.
   Measured 2026-12-16 (us-east-1, nano): fully ready in about 100 seconds. AWS steps 26 s, packages
   about 60 s, certificate 6 s, then mosquitto. The launch script runs under /bin/sh (Lightsail puts its
@@ -116,7 +148,7 @@ The patron sets each listener's port: MQTT, MQTT over TLS, WebSocket and Secure 
 ## API
 
 **Superseded by [api.md](api.md):** one central API at `https://api.maqiatto.com/v1/` for private
-brokers and dedicated servers. The agent below is reachable only from the main host. The rest of this section is the
+brokers and dedicated servers. The per-server agent was not built. The rest of this section is the
 first sketch, kept for reference.
 
 Base URL: `https://<name>.maqiatto.com/api/v1/`. Every request sends `Authorization: Bearer <token>`.
@@ -157,7 +189,7 @@ Costs:
 
 For comparison, Privileges at $9.90 leaves about $8.3-8.8 and costs almost nothing extra.
 
-## Build order (after the decisions above)
+## Build order (done up to 3)
 
 1. **AWS access.** Create the `d.maqiatto.com` zone and add its NS records at GoDaddy. Create the IAM
    role with [aws/servers-role-policy.json](aws/servers-role-policy.json) and attach it to the main host.

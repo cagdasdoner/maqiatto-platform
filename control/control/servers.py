@@ -337,7 +337,7 @@ def sync_memberships(now=None):
 
 def admin_applied(server_id, applied_state, ip, error):
     """While servers are set up by hand: the admin records what exists."""
-    if applied_state not in ("creating", "running", "moving", "stopped", "deleted", "error", ""):
+    if applied_state not in ("creating", "running", "moving", "stopped", "deleting", "deleted", "error", ""):
         raise BrokerError("bad applied state")
     if ip:
         try:
@@ -363,7 +363,7 @@ def status(s):
     if restoring(s):
         return "Coming back from its snapshot, with a new IP address", "warn"
     if s["applied_state"] == "moving":
-        return "Moving to its new location. Your broker keeps running meanwhile.", "warn"
+        return "Moving to its new location. Your broker keeps running meanwhile; clients reconnect once when it is done.", "warn"
     if s["applied_state"] == "running":
         if s["applied_version"] != s["version"]:
             return "Running (your latest changes apply within a few minutes)", "ok"

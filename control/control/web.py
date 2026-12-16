@@ -1777,7 +1777,7 @@ def _admin_servers(known):
             f"<button class='btn sm secondary'>{label}</button></form> " for op, label in ops)
         if not servers.automated():
             states = "".join(f"<option{' selected' if st == (r['applied_state'] or '') else ''}>{st}</option>"
-                             for st in ("", "creating", "running", "moving", "stopped", "deleted", "error"))
+                             for st in ("", "creating", "running", "moving", "stopped", "deleting", "deleted", "error"))
             buttons += (f"<details><summary>Record</summary><form method=post action=/patreon/admin/server class=stack>"
                         f"<input type=hidden name=server_id value='{r['id']}'><input type=hidden name=op value=applied>"
                         f"<select name=applied_state>{states}</select><input type=text name=ip placeholder='public IP' "

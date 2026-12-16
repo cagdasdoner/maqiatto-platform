@@ -20,7 +20,8 @@
 #   maqctl control-webhook               register the Patreon webhook (stores its secret)
 #   maqctl perk <t> list|add <user>|del <user>   manual "no topic prefix" perks (ACL_MODE=prefix)
 #   maqctl brokers-apply                 start/stop/update patrons' private brokers (cron: every minute)
-#   maqctl servers [plan [id]]           dedicated servers: write each one's config, cloud-init and AWS steps
+#   maqctl servers [plan [id]]           dedicated servers: write each one's config, launch script and AWS steps
+#   maqctl servers-apply                 dedicated servers: do it on AWS (cron: every minute, if SERVERS_AUTOMATED)
 #   maqctl brokers                       list private brokers and their containers
 #   maqctl broker-restore <n> [stamp]    restore broker n's data from a backup (no stamp: list them)
 #   maqctl connwatch-install <t>         count connections per user on tenant t's broker (systemd)
@@ -118,6 +119,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 23 */6 * * * root $ROOT/scripts/maqctl certsync >> /var/log/maqiatto-cron.log 2>&1
 # Patrons' private brokers (mqc-<n>): apply what the control service recorded; logs only changes
 * * * * * root $ROOT/scripts/maqctl brokers-apply >> /var/log/maqiatto-brokers.log 2>&1
+# Dedicated servers on AWS: create, change, move, delete (does nothing while SERVERS_AUTOMATED is false)
+* * * * * root $ROOT/scripts/maqctl servers-apply >> /var/log/maqiatto-servers.log 2>&1
 # Nightly MariaDB + Mongo dumps of every tenant, kept 7 days in $BACKUP_DIR
 41 2 * * * root $ROOT/scripts/maqctl backup >> /var/log/maqiatto-cron.log 2>&1
 CRON
@@ -446,6 +449,7 @@ case "$cmd" in
   brokers-apply) exec flock -n /run/lock/maqiatto-brokers.lock python3 "$ROOT/scripts/brokers.py" "$ROOT" ;;
   brokers)      python3 "$ROOT/scripts/brokers.py" "$ROOT" --status ;;
   servers)      python3 "$ROOT/scripts/servers.py" "$ROOT" "${1:-plan}" "${@:2}" ;;
+  servers-apply) exec flock -n /run/lock/maqiatto-servers.lock python3 "$ROOT/scripts/servers.py" "$ROOT" apply ;;
   broker-restore) cmd_broker_restore "$@" ;;
   connwatch-install) cmd_connwatch_install "$@" ;;
   connections)  tenant_dir "${1:-}" >/dev/null
