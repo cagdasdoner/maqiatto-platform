@@ -70,12 +70,15 @@ Check the prices on the AWS pages before launch.
 - **Host side** `scripts/servers.py` runs from cron like `brokers-apply`. It uses AWS credentials from an
   IAM role attached to the main host (EC2 instance "Maqiatto", i-0e7c3f2257850e731, the one machine that
   runs maqiatto.com, br5 and the control service), so no keys are stored on disk. It:
-  - creates the instance with the launch script as user data;
-  - allocates and attaches a static IP;
+  - allocates a static IP and creates the DNS record first, so the name already points to the server
+    when it boots and Caddy's certificate is issued at the first try;
+  - creates the instance with the launch script as user data, then attaches the static IP;
   - sets the firewall and enables automatic snapshots;
-  - creates the DNS record;
   - waits for the agent's `/api/v1/status`;
   - records the result.
+  Measured 2026-12-16 (us-east-1, nano): fully ready in about 100 seconds. AWS steps 26 s, packages
+  about 60 s, certificate 6 s, then mosquitto. The launch script runs under /bin/sh (Lightsail puts its
+  own script in front of ours), and it restarts `ssh.service` so Lightsail's SSH logins work on 24.04.
   Deleting a server works in reverse.
 - **IAM policy** (least privilege): [aws/servers-role-policy.json](aws/servers-role-policy.json).
   - Lightsail: read anything; create only servers tagged `maqiatto=independence`; start, stop, delete,

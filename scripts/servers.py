@@ -151,11 +151,12 @@ def render_caddy(s):
             f"}}\n")
 
 
-CERTSYNC = """#!/bin/sh
+CADDY_CERTS = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory"
+CERTSYNC = f"""#!/bin/sh
 # Copy Caddy's certificate for this server's name to mosquitto and reload it when it changed.
 set -e
 NAME="$1"
-SRC="/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$NAME"
+SRC="{CADDY_CERTS}/$NAME"
 [ -f "$SRC/$NAME.crt" ] || exit 0
 install -d -m 0750 -o root -g mosquitto /etc/mosquitto/certs
 if ! cmp -s "$SRC/$NAME.crt" /etc/mosquitto/certs/fullchain.pem; then
@@ -169,8 +170,9 @@ systemctl is-active -q mosquitto || systemctl start mosquitto
 
 def render_user_data(s, files):
     """Launch script for Ubuntu 24.04. Lightsail runs user data as a shell script (it puts its own
-    script in front, so #cloud-config is not read): swap, mosquitto (PPA), Caddy (its apt repository),
-    the files, and a 5-minute timer that hands Caddy's certificate to mosquitto. No Docker: 512 MB is
+    script in front, so #cloud-config is not read, and the whole runs under /bin/sh: no bash here):
+    swap, mosquitto (PPA), Caddy (its apt repository), the files; mosquitto gets Caddy's certificate
+    as soon as it is issued, and a 5-minute timer hands it over again after renewals. No Docker: 512 MB is
     too small for it. Safe to run again (a server restored from a snapshot runs it once more).
     Files travel base64-encoded, so nothing in them can end a here-document, and nothing is echoed
     to the server's cloud-init log."""
@@ -198,28 +200,41 @@ def render_user_data(s, files):
         for kind in ("ca", "cert", "key"):
             if br.get(kind) and hb.valid_bridge(br):
                 block(f"/etc/mosquitto/bridges/b{int(br['id'])}/{kind}.pem", br[kind], "0640", "mosquitto")
-    return ("#!/bin/bash\n"
+    return ("#!/bin/sh\n"
             f"# MaQiaTTo dedicated server {s['id']} ({fqdn}), version {s['version']}\n"
             "set -eu\nexport DEBIAN_FRONTEND=noninteractive\n"
+            "# Lightsail's own part registers its SSH certificate authority, then restarts sshd.service,\n"
+            "# which Ubuntu 24.04 calls ssh.service: restart it here, or Lightsail's SSH logins are refused.\n"
+            "systemctl try-restart ssh.service || true\n"
             "if [ ! -f /swapfile ]; then\n"
             "  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null\n"
             "  echo '/swapfile none swap sw 0 0' >> /etc/fstab\nfi\n"
             "swapon /swapfile 2>/dev/null || true\n"
-            "apt-get update -q\n"
-            "apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https curl gnupg "
+            "apt-get -o DPkg::Lock::Timeout=600 update -q\n"
+            "apt-get -o DPkg::Lock::Timeout=600 install -y -q debian-keyring debian-archive-keyring apt-transport-https curl gnupg "
             "unattended-upgrades software-properties-common\n"
             "add-apt-repository -y ppa:mosquitto-dev/mosquitto-ppa\n"
             "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o "
             "/usr/share/keyrings/caddy-stable-archive-keyring.gpg\n"
             "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o "
             "/etc/apt/sources.list.d/caddy-stable.list\n"
-            "apt-get update -q\n"
-            "apt-get install -y -q -o Dpkg::Options::=--force-confold mosquitto caddy\n"
+            "apt-get -o DPkg::Lock::Timeout=600 update -q\n"
+            "apt-get -o DPkg::Lock::Timeout=600 install -y -q -o Dpkg::Options::=--force-confold mosquitto caddy\n"
             "systemctl stop mosquitto\n"
             + "".join(put) +
             "systemctl daemon-reload\n"
             "systemctl enable mosquitto caddy\n"
+            "# Caddy asks Let's Encrypt for the certificate as soon as it starts, and each failed try makes\n"
+            "# it wait longer before the next. So first wait (at most 10 minutes) until the name points here.\n"
+            "for i in $(seq 120); do\n"
+            "  ME=$(curl -s --max-time 5 https://checkip.amazonaws.com || true)\n"
+            f"  [ -n \"$ME\" ] && getent ahostsv4 {fqdn} | grep -qw \"$ME\" && break\n"
+            "  sleep 5\ndone\n"
             "systemctl restart caddy\n"
+            "# mosquitto starts once it has the certificate: hand it over as soon as Caddy has it (the timer\n"
+            "# does it after renewals, and here if this takes longer than 5 minutes).\n"
+            f"for i in $(seq 60); do [ -f {CADDY_CERTS}/{fqdn}/{fqdn}.crt ] && break; sleep 5; done\n"
+            f"/usr/local/sbin/maqiatto-certsync {fqdn} || true\n"
             "systemctl enable --now maqiatto-certsync.timer\n"
             "echo 'maqiatto: setup done'\n")
 
@@ -257,20 +272,22 @@ def render_aws_steps(s):
             + ". Review, then run step by step.\n"
             f"# Needs: the AWS role (docs/aws/servers-role-policy.json) and ZONE_ID ({SERVER_DOMAIN} on Route 53).\nset -e\n"
             f"R={region}\nN={name}\n"
-            + create +
+            "# The address and its DNS name first: the name points to the server before it boots, so its\n"
+            "# certificate is issued at the first try.\n"
             f"aws lightsail allocate-static-ip --region $R --static-ip-name $N-ip\n"
             f"aws lightsail tag-resource --region $R --resource-name $N-ip --tags key=maqiatto,value=independence\n"
+            f"IP=$(aws lightsail get-static-ip --region $R --static-ip-name $N-ip --query staticIp.ipAddress --output text)\n"
+            f"CHANGE='{json.dumps(change)}'\n"
+            f"aws route53 change-resource-record-sets --hosted-zone-id \"$ZONE_ID\" --change-batch "
+            f"\"$(printf '%s' \"$CHANGE\" | sed \"s/IPADDR/$IP/\")\"\n"
+            + create +
             f"until [ \"$(aws lightsail get-instance-state --region $R --instance-name $N --query state.name "
-            f"--output text)\" = running ]; do sleep 10; done\n"
+            f"--output text)\" = running ]; do sleep 5; done\n"
             f"aws lightsail attach-static-ip --region $R --static-ip-name $N-ip --instance-name $N\n"
             f"aws lightsail put-instance-public-ports --region $R --instance-name $N --port-infos "
             f"'{json.dumps(ports)}'\n"
             f"aws lightsail enable-add-on --region $R --resource-name $N --add-on-request "
             f"'{json.dumps(snapshot)}'\n"
-            f"IP=$(aws lightsail get-static-ip --region $R --static-ip-name $N-ip --query staticIp.ipAddress --output text)\n"
-            f"CHANGE='{json.dumps(change)}'\n"
-            f"aws route53 change-resource-record-sets --hosted-zone-id \"$ZONE_ID\" --change-batch "
-            f"\"$(printf '%s' \"$CHANGE\" | sed \"s/IPADDR/$IP/\")\"\n"
             f"echo \"Server $N: $IP. Then record it on the admin page (state running, IP $IP).\"\n")
 
 
