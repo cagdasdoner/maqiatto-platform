@@ -9,10 +9,7 @@ link(rel='icon', type='image/png', href='/favicon.png')
 link(rel='preload', href='/fonts/inter-latin.woff2', as='font', type='font/woff2', crossorigin)
 link(rel='preload', href='/fonts/space-grotesk-latin.woff2', as='font', type='font/woff2', crossorigin)
 link(rel='stylesheet', href='/css/site.css?v=' + assetVersion)
+//- Google Analytics and ads load only after the visitor accepts cookies (public/js/consent.js).
 if gaId
-  script(async src='https://www.googletagmanager.com/gtag/js?id=' + gaId)
-  script.
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', '#{gaId}', {page_location: location.origin + location.pathname});
+  meta(name='ga-id', content=gaId)
+script(src='/js/consent.js?v=' + assetVersion, defer)

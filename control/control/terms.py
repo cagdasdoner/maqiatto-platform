@@ -5,7 +5,7 @@ A generic text written without a lawyer, at the operator's request (2026-12-10).
 UPDATED, and tell patrons ahead of changes that matter to paid features (section 16)."""
 import html
 
-UPDATED = "10 December 2026"
+UPDATED = "16 December 2026"
 
 
 def body(public_base, api_base):
@@ -119,8 +119,9 @@ the other broker is stored as you typed it, because the bridge has to send it; i
 brokers are backed up every night, and backups are kept for 7 days.</li>
 <li>Logs: IP addresses and times of requests, logins and changes. The change log is kept for 90 days, except
 the bridge record (section 5), which is kept permanently.</li>
-<li>Website: maqiatto.com uses Google Analytics, and some of its pages show Google ads; both use cookies. A
-cookie also keeps you signed in.</li>
+<li>Website: maqiatto.com uses Google Analytics, and some of its pages show Google ads; both use cookies and
+load only if you accept them. You can change your answer with "Cookie settings" at the bottom of every page.
+A cookie also keeps you signed in; it needs no consent.</li>
 </ul>
 <p><b>What we use it for:</b> running and securing the service, investigating abuse, and sending mails about
 your account and membership. We also send a few invitations to our paid tiers; every invitation has a link

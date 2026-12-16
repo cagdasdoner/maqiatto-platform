@@ -202,6 +202,9 @@ body.app .foot{max-width:1220px}
 .sidehint-x{position:absolute;top:4px;right:4px;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--brew);font-size:18px;line-height:1;cursor:pointer}
 .sidehint-x:hover{background:var(--surface)}
 @media (max-width:760px){.sidehint{display:none!important}}
+.consent{position:fixed;left:16px;bottom:16px;z-index:55;width:min(380px,calc(100% - 32px));padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 10px 30px rgba(15,23,42,.18);font-size:14px;line-height:1.5}
+.consent p{margin:0 0 10px}
+.consent-do{display:flex;gap:8px;flex-wrap:wrap}
 .rules{margin:0;padding-left:18px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:4px}
 .live{background:var(--term);color:var(--term-ink);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px}
 .live h2{margin:0;font-size:19px;color:var(--term-ink)}

@@ -48,6 +48,7 @@ const assetVersion = crypto.createHash('sha1')
   .update(fs.readFileSync(path.join(__dirname, 'public/css/site.css')))
   .update(fs.readFileSync(path.join(__dirname, 'public/js/main.js')))
   .update(fs.readFileSync(path.join(__dirname, 'public/js/theme.js')))
+  .update(fs.readFileSync(path.join(__dirname, 'public/js/consent.js')))
   .update(fs.readFileSync(path.join(__dirname, 'public/js/webclient.js')))
   .update(fs.readFileSync(path.join(__dirname, 'public/css/webclient.css')))
   .digest('hex').slice(0, 10);

@@ -1,8 +1,5 @@
 extends layout
 
 block head
-  script(async src='//pagead2.googlesyndication.com/pagead/js/adsbygoogle.js')
-  script.
-    (adsbygoogle = window.adsbygoogle || []).push({
-    google_ad_client: "ca-pub-6757038192860157",
-    enable_page_level_ads: true});
+  //- Loaded by public/js/consent.js once the visitor accepts cookies.
+  meta(name='ads-client', content='ca-pub-6757038192860157')
