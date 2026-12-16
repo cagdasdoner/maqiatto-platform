@@ -34,14 +34,14 @@ services:
       NAME_TIERS: "4722389,5176328"
       PRIVATE_PUBLIC_IP: "52.1.233.201"
       # Tiers that can ask for a dedicated server (control/control/servers.py, docs/independence.md).
-      # SERVERS_AUTOMATED stays false until scripts/servers.py creates servers by itself: until then
-      # requests appear on the admin page and are set up by hand. SERVER_REGIONS (Lightsail region
+      # SERVERS_AUTOMATED: scripts/servers.py (maqctl servers-apply, cron) creates and changes servers by
+      # itself; "false" stops it, and requests are then set up by hand from the admin page. SERVER_REGIONS (Lightsail region
       # codes) narrows the location list; SERVER_SIZES lists the sizes a patron can pick, the
       # first being the one included in the tier. Servers are named <name>.d.maqiatto.com (SERVER_DOMAIN,
       # a Route 53 zone). A membership that no longer includes a server: deleted after 7 days, its final
       # snapshot kept 30 more (restored from it if the patron comes back).
       SERVER_TIERS: "5176328"
-      SERVERS_AUTOMATED: "false"
+      SERVERS_AUTOMATED: "true"
       SERVER_SIZES: "nano_3_0"
     volumes:
       # The control service touches run/control/brokers after a change; the host applies at once
