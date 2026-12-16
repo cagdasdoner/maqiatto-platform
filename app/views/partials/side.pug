@@ -6,3 +6,11 @@ nav.side(aria-label='Dashboard')
   a(href='/configure#live', data-pane='live', aria-current=here('live')) Live messages
   a(href='/webclient') Web client
   a(href='/account', aria-current=here('account')) Account
+  //- A quiet note about the paid tiers, for free users on the dashboard only (perk is known there; patrons
+  //- have it). Hidden until main.js shows it, and the × hides it for 30 days. Not shown on small screens.
+  if !dedicated && typeof perk !== 'undefined' && !perk
+    aside.sidehint(data-sidehint, hidden)
+      button.sidehint-x(type='button', aria-label='Hide this note') &times;
+      b More with a membership
+      span Topics without the prefix, your own private broker, or a server of your own.
+      a(href='/#plans') Compare plans

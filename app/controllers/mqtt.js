@@ -197,31 +197,30 @@ exports.postConfigureBroker = (req, res, next) => {
  * Update MQTT Broker password of user.
  */
 exports.postConfigurePassword = (req, res, next) => {
+  req.assert('password', 'The MQTT password must be at least 4 characters long.').len(4);
   const errors = req.validationErrors();
-  req.assert('password', 'Password must be at least 4 characters long').len(4);
+  const back = () => res.redirect('/configure#credentials');
 
   if (errors) {
-    console.log("Errors in user validation.");
     req.flash('errors', errors);
-    return res.redirect('/configure#credentials');
+    return back();
   }
 
   WebUser.findById(req.user.id, (err, user) => {
     if (err) { return next(err); }
-    User.forge().query({where: {username: user.brokerUser}}).fetch().then(function (resData) {
-      resData.save({ pw: ConvertToPBKDF2(req.body.password) }, {method: 'update'}, {patch: true})
-      .then(function(row) {
-        console.log("Broker user password was updated.");
-        req.flash('success', { msg: 'Broker user password was updated.' });
+    User.forge().query({where: {username: user.brokerUser}}).fetch()
+      .then(function (resData) {
+        if (!resData) { throw new Error('no broker user ' + user.brokerUser); }
+        return resData.save({ pw: ConvertToPBKDF2(req.body.password) }, {method: 'update', patch: true});
       })
-      .catch(function (err) {
-        console.log(err.message);
-        req.flash('errors', { msg: 'Error: Password update was failed.' });
+      .then(function () {
+        req.flash('success', { msg: 'MQTT password changed. Use the new one on your devices from now on.' });
       })
-      .finally(function() { 
-        res.redirect('/configure#credentials');
-      });
-    });
+      .catch(function (e) {
+        console.log('mqtt password change failed: ' + e.message);
+        req.flash('errors', { msg: 'The MQTT password could not be changed. Please try again, or write to us from the Contact page.' });
+      })
+      .then(back);
   });
 };
 
@@ -232,11 +231,11 @@ exports.postConfigurePassword = (req, res, next) => {
 exports.postConfigureUser = (req, res, next) => {
   if (process.env.RUN_DEDICATED == "no") {
     console.log("Undesirable request on non-dedicated setup!");
-    req.flash('errors', { msg: 'No can dosville baby doll' });
+    req.flash('errors', { msg: 'The MQTT username can\'t be changed on the free broker.' });
     return res.redirect('/configure#credentials');
   }
+  req.assert('username', 'Username must be at least 4 characters long').len(4);
   const errors = req.validationErrors();
-  req.assert('username', 'Username must be at least 3 characters long').len(4);
 
   if (errors) {
     console.log("Errors in user validation.");

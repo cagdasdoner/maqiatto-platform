@@ -201,3 +201,28 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 })();
 
+
+// Messages after a form float at the top of the window (partials/flash.pug): the close button hides
+// them, and a message without an error hides itself after 8 seconds.
+(function () {
+  var box = document.querySelector('.flash');
+  if (!box) { return; }
+  var hide = function () { box.classList.add('gone'); };
+  var x = box.querySelector('.flash-x');
+  if (x) { x.addEventListener('click', hide); }
+  if (!box.querySelector('.msg.bad')) { setTimeout(hide, 8000); }
+})();
+
+// The dashboard's note about the paid tiers (partials/side.pug): shown unless hidden in the last 30 days.
+(function () {
+  var note = document.querySelector('[data-sidehint]');
+  if (!note) { return; }
+  var key = 'maq-sidehint-hidden', month = 30 * 24 * 3600e3, at = 0;
+  try { at = parseInt(localStorage.getItem(key) || '0', 10); } catch (e) { at = 0; }
+  if (Date.now() - at < month) { return; }
+  note.hidden = false;
+  note.querySelector('.sidehint-x').addEventListener('click', function () {
+    note.hidden = true;
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* private mode: hidden for this page only */ }
+  });
+})();

@@ -1,5 +1,7 @@
+//- Messages after a form (saved, or what went wrong). They float below the top of the window, so they
+//- show however far down the page the form was; main.js closes success messages after a while.
 if messages && (messages.errors || messages.info || messages.success)
-  .flash(role='status')
+  .flash(role=messages.errors ? 'alert' : 'status')
     if messages.errors
       for error in messages.errors
         .msg.bad= error.msg
@@ -9,3 +11,4 @@ if messages && (messages.errors || messages.info || messages.success)
     if messages.success
       for success in messages.success
         .msg= success.msg
+    button.flash-x(type='button', aria-label='Close message') &times;
