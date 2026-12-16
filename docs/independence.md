@@ -18,7 +18,7 @@ Built (2026-12-12):
   "Dedicated servers" section (stop, start, delete, and *Record* what exists while servers are set up by
   hand), and `server` in the API's `GET /v1/broker`.
 - **Host**: `maqctl servers plan [id]` (`scripts/servers.py`) writes `servers/<id>/`: mosquitto.conf,
-  passwd, acl, Caddyfile, cloud-init `user-data.yaml` and `aws-steps.sh` (the exact AWS CLI commands),
+  passwd, acl, Caddyfile, the launch script `user-data.sh` and `aws-steps.sh` (the exact AWS CLI commands),
   plus `aws-stop.sh` or `aws-delete.sh` when a server should be stopped or deleted.
   None of it has run on a real server yet.
 
@@ -53,7 +53,8 @@ Check the prices on the AWS pages before launch.
   - mosquitto 2.0.x from the Mosquitto PPA;
   - Caddy from its apt repository;
   - the agent (Python standard library) as a systemd service.
-  All three are installed by cloud-init when the server is created.
+  All three are installed by the launch script (`user-data.sh`) when the server is created. Lightsail
+  runs user data as a shell script (it puts its own script in front), so it is not `#cloud-config`.
 - Lightsail firewall:
   - TCP 80, 443 and 1024-65535 from anywhere;
   - TCP 22 only from the main host (52.1.233.201), for updates.
@@ -69,7 +70,7 @@ Check the prices on the AWS pages before launch.
 - **Host side** `scripts/servers.py` runs from cron like `brokers-apply`. It uses AWS credentials from an
   IAM role attached to the main host (EC2 instance "Maqiatto", i-0e7c3f2257850e731, the one machine that
   runs maqiatto.com, br5 and the control service), so no keys are stored on disk. It:
-  - creates the instance with cloud-init user data;
+  - creates the instance with the launch script as user data;
   - allocates and attaches a static IP;
   - sets the firewall and enables automatic snapshots;
   - creates the DNS record;
@@ -158,7 +159,7 @@ For comparison, Privileges at $9.90 leaves about $8.3-8.8 and costs almost nothi
 1. **AWS access.** Create the `d.maqiatto.com` zone and add its NS records at GoDaddy. Create the IAM
    role with [aws/servers-role-policy.json](aws/servers-role-policy.json) and attach it to the main host.
    Require IMDSv2 with hop limit 1 on that instance, so containers can't read the role's credentials.
-2. **Server.** Write the agent and the cloud-init setup, and test them on one Lightsail server
+2. **Server.** Write the agent and the launch script, and test them on one Lightsail server
    (cents per hour).
 3. **Automation.** Add `servers.py`, the control tables and the patron page.
 4. **Launch.** Write the API reference for customers. Then rename and reprice the tier on Patreon.

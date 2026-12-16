@@ -8,7 +8,7 @@ logins, topic permissions and bridges). This script turns a record into everythi
     <root>/servers/<id>/passwd           logins ($7$ hashes, as stored by the control service)
     <root>/servers/<id>/acl              topic permissions per login
     <root>/servers/<id>/Caddyfile        <name>.d.maqiatto.com: certificate, Secure WebSocket on 443
-    <root>/servers/<id>/user-data.yaml   cloud-init: installs mosquitto and Caddy and writes the files above
+    <root>/servers/<id>/user-data.sh     launch script: installs mosquitto and Caddy and writes the files above
     <root>/servers/<id>/aws-steps.sh     the AWS commands that create the server (not run by this script)
     <root>/servers/<id>/aws-stop.sh      ... that stop it (wanted state 'stopped')
     <root>/servers/<id>/aws-delete.sh    ... that take a final snapshot and delete it (wanted state 'deleted')
@@ -20,6 +20,7 @@ Commands:
 The files hold password hashes and bridge passwords, so the folder is root-only (0700).
 Everything the control service checked is checked again here before it is written.
 """
+import base64
 import ipaddress
 import json
 import os
@@ -142,7 +143,10 @@ def render_acl(s):
 
 
 def render_caddy(s):
-    return (f"{s['name']}.{SERVER_DOMAIN} {{\n"
+    # RSA like the main host (core/Caddyfile): its chain ends at ISRG Root X1, which devices trust.
+    # Caddy's default ECDSA certificate chains through newer roots that many clients lack.
+    return ("{\n\tkey_type rsa2048\n}\n\n"
+            f"{s['name']}.{SERVER_DOMAIN} {{\n"
             f"\treverse_proxy 127.0.0.1:{WS_LOCAL}\n"
             f"}}\n")
 
@@ -164,51 +168,60 @@ systemctl is-active -q mosquitto || systemctl start mosquitto
 
 
 def render_user_data(s, files):
-    """cloud-init for Ubuntu 24.04: swap, mosquitto (PPA), Caddy (its apt repository), the files, a
-    5-minute timer that hands Caddy's certificate to mosquitto. No Docker: 512 MB is too small for it."""
+    """Launch script for Ubuntu 24.04. Lightsail runs user data as a shell script (it puts its own
+    script in front, so #cloud-config is not read): swap, mosquitto (PPA), Caddy (its apt repository),
+    the files, and a 5-minute timer that hands Caddy's certificate to mosquitto. No Docker: 512 MB is
+    too small for it. Safe to run again (a server restored from a snapshot runs it once more).
+    Files travel base64-encoded, so nothing in them can end a here-document, and nothing is echoed
+    to the server's cloud-init log."""
     fqdn = f"{s['name']}.{SERVER_DOMAIN}"
+    put = []
 
-    def block(path, content, mode, owner="root:root"):
-        body = "".join(f"      {line}\n" for line in content.splitlines())
-        return f"  - path: {path}\n    owner: {owner}\n    permissions: '{mode}'\n    content: |\n{body}"
+    def block(path, content, mode, group="root"):
+        data = base64.b64encode(content.encode()).decode()
+        put.append(f"install -d -m 0755 \"$(dirname {path})\"\n"
+                   f"echo '{data}' | base64 -d > {path}.new\n"
+                   f"chown root:{group} {path}.new && chmod {mode} {path}.new && mv {path}.new {path}\n")
 
-    wf = [block("/etc/mosquitto/mosquitto.conf", files["mosquitto.conf"], "0640"),
-          block("/etc/mosquitto/passwd", files["passwd"], "0640"),
-          block("/etc/mosquitto/acl", files["acl"], "0640"),
-          block("/etc/caddy/Caddyfile", files["Caddyfile"], "0644"),
-          block("/usr/local/sbin/maqiatto-certsync", CERTSYNC, "0755"),
-          block("/etc/systemd/system/maqiatto-certsync.service",
-                f"[Unit]\nDescription=Copy the certificate to mosquitto\n[Service]\nType=oneshot\n"
-                f"ExecStart=/usr/local/sbin/maqiatto-certsync {fqdn}\n", "0644"),
-          block("/etc/systemd/system/maqiatto-certsync.timer",
-                "[Unit]\nDescription=Copy the certificate to mosquitto\n[Timer]\nOnBootSec=1min\n"
-                "OnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target\n", "0644")]
+    block("/etc/mosquitto/mosquitto.conf", files["mosquitto.conf"], "0640", "mosquitto")
+    block("/etc/mosquitto/passwd", files["passwd"], "0640", "mosquitto")
+    block("/etc/mosquitto/acl", files["acl"], "0640", "mosquitto")
+    block("/etc/caddy/Caddyfile", files["Caddyfile"], "0644")
+    block("/usr/local/sbin/maqiatto-certsync", CERTSYNC, "0755")
+    block("/etc/systemd/system/maqiatto-certsync.service",
+          f"[Unit]\nDescription=Copy the certificate to mosquitto\n[Service]\nType=oneshot\n"
+          f"ExecStart=/usr/local/sbin/maqiatto-certsync {fqdn}\n", "0644")
+    block("/etc/systemd/system/maqiatto-certsync.timer",
+          "[Unit]\nDescription=Copy the certificate to mosquitto\n[Timer]\nOnBootSec=1min\n"
+          "OnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target\n", "0644")
     for br in s["bridges"]:
         for kind in ("ca", "cert", "key"):
             if br.get(kind) and hb.valid_bridge(br):
-                wf.append(block(f"/etc/mosquitto/bridges/b{int(br['id'])}/{kind}.pem", br[kind], "0640"))
-    return ("#cloud-config\n"
+                block(f"/etc/mosquitto/bridges/b{int(br['id'])}/{kind}.pem", br[kind], "0640", "mosquitto")
+    return ("#!/bin/bash\n"
             f"# MaQiaTTo dedicated server {s['id']} ({fqdn}), version {s['version']}\n"
-            "swap:\n  filename: /swapfile\n  size: 1073741824\n"
-            "package_update: true\npackage_upgrade: true\n"
-            "packages: [debian-keyring, debian-archive-keyring, apt-transport-https, curl, gnupg, "
-            "unattended-upgrades]\n"
-            "write_files:\n" + "".join(wf) +
-            "runcmd:\n"
-            "  - add-apt-repository -y ppa:mosquitto-dev/mosquitto-ppa\n"
-            "  - curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o "
+            "set -eu\nexport DEBIAN_FRONTEND=noninteractive\n"
+            "if [ ! -f /swapfile ]; then\n"
+            "  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null\n"
+            "  echo '/swapfile none swap sw 0 0' >> /etc/fstab\nfi\n"
+            "swapon /swapfile 2>/dev/null || true\n"
+            "apt-get update -q\n"
+            "apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https curl gnupg "
+            "unattended-upgrades software-properties-common\n"
+            "add-apt-repository -y ppa:mosquitto-dev/mosquitto-ppa\n"
+            "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o "
             "/usr/share/keyrings/caddy-stable-archive-keyring.gpg\n"
-            "  - curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o "
+            "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o "
             "/etc/apt/sources.list.d/caddy-stable.list\n"
-            "  - apt-get update\n"
-            "  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold mosquitto caddy\n"
-            "  - chgrp -R mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl /etc/mosquitto/mosquitto.conf "
-            "/etc/mosquitto/bridges || true\n"
-            "  - systemctl stop mosquitto\n"
-            "  - systemctl enable mosquitto caddy\n"
-            "  - systemctl restart caddy\n"
-            "  - systemctl daemon-reload\n"
-            "  - systemctl enable --now maqiatto-certsync.timer\n")
+            "apt-get update -q\n"
+            "apt-get install -y -q -o Dpkg::Options::=--force-confold mosquitto caddy\n"
+            "systemctl stop mosquitto\n"
+            + "".join(put) +
+            "systemctl daemon-reload\n"
+            "systemctl enable mosquitto caddy\n"
+            "systemctl restart caddy\n"
+            "systemctl enable --now maqiatto-certsync.timer\n"
+            "echo 'maqiatto: setup done'\n")
 
 
 def render_aws_steps(s):
@@ -231,13 +244,13 @@ def render_aws_steps(s):
     restore = (s["state"] == "active" and s["applied_state"] == "deleted" and s.get("keep_snapshot_until")
                and s.get("applied_region"))
     if restore:
-        region = s["applied_region"]          # the final snapshot is there; cloud-init rewrites the config
+        region = s["applied_region"]          # the final snapshot is there; the launch script rewrites the config
         create = (f"aws lightsail create-instances-from-snapshot --region $R --instance-names $N --availability-zone "
-                  f"${{R}}a --instance-snapshot-name $N-final --bundle-id {s['size']} --user-data file://user-data.yaml "
+                  f"${{R}}a --instance-snapshot-name $N-final --bundle-id {s['size']} --user-data file://user-data.sh "
                   f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n")
     else:
         create = (f"aws lightsail create-instances --region $R --instance-names $N --availability-zone ${{R}}a "
-                  f"--blueprint-id {BLUEPRINT} --bundle-id {s['size']} --user-data file://user-data.yaml "
+                  f"--blueprint-id {BLUEPRINT} --bundle-id {s['size']} --user-data file://user-data.sh "
                   f"--tags key=maqiatto,value=independence key=server,value={int(s['id'])}\n")
     return (f"#!/bin/sh\n# Dedicated server {s['id']} ({fqdn}) in {region}"
             + (f", restored from its final snapshot {name}-final" if restore else "")
@@ -322,7 +335,7 @@ def plan(only=None):
         d = os.path.join(BASE, str(int(s["id"])))
         files = {"mosquitto.conf": render_conf(s), "passwd": render_passwd(s), "acl": render_acl(s),
                  "Caddyfile": render_caddy(s)}
-        files["user-data.yaml"] = render_user_data(s, files)
+        files["user-data.sh"] = render_user_data(s, files)
         files["aws-steps.sh"] = render_aws_steps(s)
         if s["state"] == "stopped":
             files["aws-stop.sh"] = render_aws_stop(s)
@@ -331,7 +344,7 @@ def plan(only=None):
         for fname, data in files.items():
             write(os.path.join(d, fname), data, 0o700 if fname.endswith(".sh") else 0o600)
         listeners = ", ".join(f"{k} {s[k]}" for k in ("mqtt", "mqtts", "ws", "wss") if s[k] is not None)
-        size = len(files["user-data.yaml"].encode())
+        size = len(files["user-data.sh"].encode())
         print(f"{head}\n  listeners: {listeners or 'none'} + wss 443; from: {', '.join(allow(s)) or 'anyone'}; "
               f"snapshot {int(s['snapshot_hour']):02d}:00 UTC\n  logins {len(s['users'])}, bridges "
               f"{len(s['bridges'])}; files in {d}\n  user data {size} bytes"
