@@ -59,6 +59,12 @@ exports.getLogin = (req, res) => {
  * Sign in using email and password.
  */
 exports.postLogin = (req, res, next) => {
+  const typed = String(req.body.email || '').trim();
+  if (typed && typed.indexOf('@') === -1) {
+    // Most likely a login name of a patron's private broker: those work only for devices.
+    req.flash('errors', { msg: `"${typed.slice(0, 64)}" is not an email address. If it is a login of your private broker or dedicated server: those logins are for your devices only. To manage that broker, use Sign in with Patreon below.` });
+    return res.redirect('/login');
+  }
   req.assert('email', 'Email is not valid').isEmail();
   req.assert('password', 'Password cannot be blank').notEmpty();
   req.sanitize('email').normalizeEmail({ gmail_remove_dots: false });

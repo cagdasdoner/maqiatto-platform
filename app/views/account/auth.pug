@@ -42,7 +42,8 @@ block body
           input(type='hidden', name='_csrf', value=_csrf)
           .field
             label(for='email') Email
-            input(type='email', name='email', id='email', autocomplete='email', placeholder='you@example.com', autofocus, required)
+            //- text, not email: a private broker's login name typed here gets an explanation (postLogin)
+            input(type='text', inputmode='email', name='email', id='email', autocomplete='email', placeholder='you@example.com', autofocus, required)
           .field
             .row
               label(for='password') Password
@@ -68,4 +69,4 @@ block body
       a.patreon-btn(href='https://maqiatto.com/patreon/login')
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="15" cy="9.5" r="6.5" style="fill:#F96854"/><rect x="3" y="3" width="3.6" height="18" style="fill:var(--ink)"/></svg>
         | Sign in with Patreon
-      p.center-note For patrons' private brokers. The free broker only needs an email.
+      p.center-note Have a private broker or a dedicated server? Sign in with Patreon to manage it. Its logins are for your devices, not for this page.
