@@ -214,15 +214,17 @@ def broker_view(b, ctx):
     server = servers.for_broker(b["id"])
     ports = config.broker_ports(b["id"])
     named = bool(b["name"]) and b["name_applied"] == b["name"]
+    shared = bool(b.get("shared", 1))   # False: the broker runs only on its dedicated server ("server")
     lim = ctx["limits"]
     return {
         "id": b["id"], "state": b["state"], "status": b["applied_state"], "error": b["apply_error"],
         "version": b["version"], "applied_version": b["applied_version"],
         "applied": b["applied_version"] == b["version"] and b["applied_state"] in ("running", "stopped"),
-        "host": brokers.fqdn(b["name"]) if named else config.PRIVATE_HOST, "name": b["name"],
+        "shared_host": shared, "name": b["name"],
+        "host": (brokers.fqdn(b["name"]) if named else config.PRIVATE_HOST) if shared else None,
         "ports": {"mqtt": ports["MQTT"], "mqtts": ports["MQTT over TLS"], "ws": ports["WebSocket"],
-                  "wss": ports["Secure WebSocket"]},
-        "wss_443": f"wss://{brokers.fqdn(b['name'])}/mqtt" if named else None,
+                  "wss": ports["Secure WebSocket"]} if shared else None,
+        "wss_443": f"wss://{brokers.fqdn(b['name'])}/mqtt" if named and shared else None,
         "clients_connected": b.get("clients"), "clients_at": _iso(b.get("clients_at")),
         "last_backup": _iso(b.get("backup_at")),
         "limits": {"connections_per_port": _limit_or_none(b["max_conn"]), "memory_mb": b["mem_mb"],

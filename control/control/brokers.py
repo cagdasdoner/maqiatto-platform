@@ -170,7 +170,8 @@ def recent_changes(broker_id, n=100):
                        "ORDER BY id DESC LIMIT %s", (broker_id, int(n)))
 
 
-def create(member_id, tier_id, username, password, name=None):
+def create(member_id, tier_id, username, password, name=None, shared=True):
+    """shared=False: the broker runs only on the patron's dedicated server (see store.py, brokers.shared)."""
     plan = plan_for(tier_id)
     if not plan:
         raise BrokerError("Your tier doesn't include a private broker.")
@@ -184,8 +185,8 @@ def create(member_id, tier_id, username, password, name=None):
             raise BrokerError("Your own name is part of a higher tier.")
         check_name(name)
     with store.connect() as c, c.cursor() as cur:
-        cur.execute("INSERT INTO brokers (member_id, max_conn, mem_mb) VALUES (%s, %s, %s)",
-                    (member_id, plan[0], plan[1]))
+        cur.execute("INSERT INTO brokers (member_id, max_conn, mem_mb, shared) VALUES (%s, %s, %s, %s)",
+                    (member_id, plan[0], plan[1], 1 if shared else 0))
         broker_id = cur.lastrowid
         if broker_id > config.MAX_BROKERS:
             cur.execute("DELETE FROM brokers WHERE id=%s", (broker_id,))
@@ -460,11 +461,17 @@ def sync_plans():
     A patron whose tier no longer includes a broker keeps it, name included, until the admin stops
     it (no automatic disabling yet)."""
     changed = False
-    for b in store.query("SELECT b.id, b.max_conn, b.mem_mb, b.name, p.tier_id FROM brokers b "
+    for b in store.query("SELECT b.id, b.max_conn, b.mem_mb, b.name, b.shared, p.tier_id FROM brokers b "
                          "JOIN patrons p USING (member_id) WHERE b.state IN ('active','stopped')"):
         plan = plan_for(b["tier_id"])
         if not plan:
             continue
+        if not b["shared"] and str(b["tier_id"]) not in config.server_tiers():
+            # A lower tier without a server: the broker runs on the shared host again, at the same
+            # logins (the server itself is deleted later, see servers.sync_memberships).
+            store.execute("UPDATE brokers SET shared=1, version=version+1 WHERE id=%s", (b["id"],))
+            log.info("private broker %s moves to the shared host (tier %s)", b["id"], b["tier_id"])
+            changed = True
         if (b["max_conn"], b["mem_mb"]) != plan:
             store.execute("UPDATE brokers SET max_conn=%s, mem_mb=%s, version=version+1 WHERE id=%s",
                           (plan[0], plan[1], b["id"]))
@@ -481,6 +488,8 @@ def sync_plans():
 
 def status(b):
     """-> (text, css class) for a broker row."""
+    if b["state"] == "active" and not b.get("shared", 1):
+        return "On the dedicated server only", "ok"
     if b["state"] == "stopped":
         return ("Stopped", "bad") if b["applied_state"] == "stopped" else ("Stopping", "warn")
     if b["applied_state"] == "error":

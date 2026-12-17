@@ -102,7 +102,7 @@ Errors are `{"error": {"code": "...", "message": "..."}}`; codes don't change.
 | Method | Path | Scope | Body | Answer |
 |---|---|---|---|---|
 | GET | `/v1/token` | any | | this token's name, scopes, broker, expiry |
-| GET | `/v1/broker` | read | | id, state, status, host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup, `server` (the dedicated server: address, location, IP, listeners, settings, and `membership_ended` with its delete date and how long its snapshot is kept; null without one) |
+| GET | `/v1/broker` | read | | id, state, status, `shared_host` (false for Barista brokers, which run only on their dedicated server: then host, ports and `wss_443` are null), host, name, ports, limits, `version`, `applied_version`, `clients_connected`, last backup, `server` (the dedicated server: address, location, IP, listeners, settings, and `membership_ended` with its delete date and how long its snapshot is kept; null without one) |
 | GET | `/v1/broker/logins` | read | | `[{"username"}]` |
 | POST | `/v1/broker/logins` | logins | `{"username", "password"}` | 201 |
 | PUT | `/v1/broker/logins/{username}/password` | logins | `{"password"}` | 202 |

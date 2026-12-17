@@ -290,7 +290,7 @@ def apply_caddy(rows, ip):
     sites = ["# Written by maqctl brokers-apply: own names of private brokers. Changes here are overwritten.\n"]
     for b in rows:
         name = b.get("name")
-        if name and NAME_RE.match(name) and b["state"] in ("active", "stopped"):
+        if name and NAME_RE.match(name) and b["state"] in ("active", "stopped") and b.get("shared", 1):
             fqdn, ws = f"{name}.{NAME_DOMAIN}", ports(b["id"])[2]
             sites.append(f"{fqdn} {{\n\t@ws header_regexp Connection (?i)upgrade\n\thandle @ws {{\n"
                          f"\t\treverse_proxy {ip}:{ws}\n\t}}\n\thandle {{\n\t\trespond \"MaQiaTTo broker {fqdn}. "
@@ -374,10 +374,19 @@ def apply_deleted(b):
     return "deleted", None
 
 
+def apply_server_only(b):
+    """A broker of a dedicated-server tier (brokers.shared = 0) runs only on that server: no container here."""
+    name = f"mqc-{b['id']}"
+    if inspect(name):
+        docker("rm", "-f", name)
+        log(f"{name}: removed, the broker runs on its dedicated server")
+    return "server", None
+
+
 def load():
     out = sql("SELECT JSON_OBJECT('id', b.id, 'state', b.state, 'max_conn', b.max_conn, 'mem_mb', b.mem_mb, "
               "'version', b.version, 'applied_version', b.applied_version, 'applied_state', b.applied_state, "
-              "'name', b.name, 'name_applied', b.name_applied, "
+              "'name', b.name, 'name_applied', b.name_applied, 'shared', b.shared, "
               "'apply_error', b.apply_error, 'users', (SELECT JSON_ARRAYAGG(JSON_ARRAY(u.username, u.pw_hash)) "
               "FROM broker_users u WHERE u.broker_id = b.id), "
               "'bridges', (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', x.id, 'host', x.host, 'port', x.port, "
@@ -597,11 +606,15 @@ def apply():
     caddy_err = apply_caddy(rows, ip)
     updates = []
     for b in rows:
-        own = name_cert(b["name"]) if b.get("name") and NAME_RE.match(b["name"]) else None
+        own = (name_cert(b["name"]) if b.get("name") and NAME_RE.match(b["name"]) and b.get("shared", 1)
+               else None)
         name_applied = b["name"] if own else None
         try:
-            state, err = {"active": lambda: apply_active(b, ip, own or certs), "stopped": lambda: apply_stopped(b),
-                          "deleted": lambda: apply_deleted(b)}[b["state"]]()
+            if b["state"] == "active" and not b.get("shared", 1):
+                state, err = apply_server_only(b)
+            else:
+                state, err = {"active": lambda: apply_active(b, ip, own or certs), "stopped": lambda: apply_stopped(b),
+                              "deleted": lambda: apply_deleted(b)}[b["state"]]()
         except Exception as exc:  # one broker's problem must not block the others
             state, err = "error", str(exc)[:300]
         if caddy_err and b.get("name") and not err:

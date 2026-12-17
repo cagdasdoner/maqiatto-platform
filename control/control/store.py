@@ -125,6 +125,9 @@ SCHEMA = [
         KEY (broker_id, at))""",
     # The admin's API kill switch for one broker: its tokens are refused, and no new ones can be made.
     "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS api_off TINYINT NOT NULL DEFAULT 0",
+    # 0: the broker runs only on the patron's dedicated server (tiers in SERVER_TIERS): no container
+    # mqc-<n> and no name site on the main host. Set to 1 when the tier no longer includes a server.
+    "ALTER TABLE brokers ADD COLUMN IF NOT EXISTS shared TINYINT NOT NULL DEFAULT 1",
     # Patron API (docs/api.md): tokens are stored as SHA-256 only; scopes is a comma list.
     """CREATE TABLE IF NOT EXISTS api_tokens (
         id INT AUTO_INCREMENT PRIMARY KEY,

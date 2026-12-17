@@ -340,7 +340,7 @@ def account_block(tenant, broker_user, email, perk=False):
              ("Broker username", f"<code>{e(broker_user)}</code>"),
              ("Broker password", "The password you chose")]
     if perk:
-        items.append(("Topic prefix", "<span class=ok>Not needed (patron perk)</span>"))
+        items.append(("Topic prefix", "<span class=ok>Not needed (your membership)</span>"))
     return (tiles(items) + "<h3>Ports</h3>"
             + ports_table([(k, f"<code>{e(t['broker_host'])}:{v}</code>") for k, v in config.PORTS.items()])
             + (f"<p>{PERK_TEXT}</p>" if perk else "")
@@ -356,21 +356,38 @@ def link_form(message, value):
             + field("link_password", f"{e(site[8:])} password", "<input id=link_password name=password "
                     "type=password required maxlength=128 autocomplete=current-password>")
             + "<button type=submit class=btn>Link this account</button></div></form>"
-            f"<p class=muted>Signed up there with a social login and have no password? Set one first "
-            f"with <a href='{e(site)}/forgot'>Forgot password</a>.</p>")
+            f"<p class=muted>Forgot that password? Reset it with <a href='{e(site)}/forgot'>Forgot password</a> "
+            f"there, then link the account.</p>")
 
 
-def name_input(value, label, required=False):
+def perk_heading():
+    """The same heading for linking a maqiatto.com account on every tier's page."""
+    return f"Topics without the email prefix on {e(config.TENANTS[service.PERK_TENANT]['site'][8:])}"
+
+
+def name_input(value, label, required=False, domain=None):
     return field("b_name", label, f"<div class=suffix><input id=b_name name=name type=text maxlength=30 "
                  f"{'required ' if required else ''}pattern='[a-z0-9]+(-[a-z0-9]+)*' placeholder='for example: myhome' "
-                 f"value='{e(value or '')}'><span>.{e(config.NAME_DOMAIN)}</span></div>")
+                 f"value='{e(value or '')}'><span>.{e(domain or config.NAME_DOMAIN)}</span></div>")
 
 
-def create_broker_form(message, form, identity=False):
+def create_broker_form(message, form, identity=False, server=False):
+    """Before a patron has a broker. The text follows what the tier includes: a dedicated server
+    (server tiers start with the broker here, then request the server), an own address, or neither."""
     host = config.PRIVATE_HOST
-    return (f"<p>Your membership includes your own MQTT broker on <code>{e(host)}</code>, with its own ports. "
-            f"Only your logins can connect to it. Choose the first login your devices will use; you can add "
-            f"more later.</p>" + (msg(e(message), "bad") if message else "") +
+    login = "Choose the first login your devices will use; you can add more later."
+    if server:
+        return setup_server_form(message, form)
+    if identity:
+        intro = (f"<p>Your membership includes a private MQTT broker of your own: only your logins can connect, "
+                 f"and every topic is yours, wildcards included. Give it its own address, such as "
+                 f"<code>yourname.{e(config.NAME_DOMAIN)}</code>, and it gets its own certificate and secure "
+                 f"WebSocket on port 443. Until it has one, it runs at <code>{e(host)}</code> on its own ports.</p>"
+                 f"<p>{login}</p>")
+    else:
+        intro = (f"<p>Your membership includes a private MQTT broker of your own at <code>{e(host)}</code>, with "
+                 f"its own ports. Only your logins can connect to it. {login}</p>")
+    return (intro + (msg(e(message), "bad") if message else "") +
             "<form method=post class=stack><input type=hidden name=action value=broker-create><div class=fields>"
             + field("b_user", "Login name", "<input id=b_user name=username type=text required maxlength=64 "
                     "pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='for example: home' "
@@ -383,6 +400,44 @@ def create_broker_form(message, form, identity=False):
                if identity else "") +
             f"<p class=muted>By creating a broker you accept the <a href='{e(config.PUBLIC_BASE)}/patreon/terms' "
             f"target=_blank>Terms of Use</a>.</p><button type=submit class=btn>Create my broker</button></form>")
+
+
+SERVER_FEATURES = ("<ul><li>its own IP address, nothing shared with anyone</li><li>the ports you choose, such as "
+                   "the standard 1883 and 8883, and Secure WebSocket on 443</li><li>topic permissions for each login"
+                   "</li><li>which IP addresses may connect</li><li>a daily snapshot of the whole server, the last 7 "
+                   "kept</li></ul>")
+
+
+def setup_server_form(message, form):
+    """Server tiers before they have a broker: the broker runs only on the server (brokers.shared = 0),
+    so the login, the address and the server's settings are chosen together."""
+    how = "usually ready within 15 minutes" if servers.automated() else "ready within 1 business day"
+    return (f"<p>Your membership includes a dedicated MQTT server of your own, in the location you choose:</p>"
+            f"{SERVER_FEATURES}<p>Choose its address, location and first login below. It is {e(how)}; you can add "
+            f"more logins and change the settings later.</p>" + (msg(e(message), "bad") if message else "") +
+            "<form method=post class=stack><input type=hidden name=action value=broker-setup-server>"
+            "<h3>First login</h3><div class=fields>"
+            + field("b_user", "Login name", "<input id=b_user name=username type=text required maxlength=64 "
+                    "pattern='[A-Za-z0-9._@+-]{1,64}' placeholder='for example: home' "
+                    f"value='{e((form or {}).get('username') or '')}'>")
+            + field("b_pw", "Password", "<input id=b_pw name=password type=password required minlength=8 "
+                    "maxlength=128 autocomplete=new-password>")
+            + field("b_pw2", "Repeat password", "<input id=b_pw2 name=password2 type=password required "
+                    "minlength=8 maxlength=128 autocomplete=new-password>") + "</div><h3>Server</h3>"
+            + _server_fields(None, form, name_needed=True, domain=config.SERVER_DOMAIN)
+            + f"<p class=muted>By setting up a server you accept the <a href='{e(config.PUBLIC_BASE)}/patreon/terms' "
+            f"target=_blank>Terms of Use</a>.</p><button type=submit class=btn>Set up my server</button></form>")
+
+
+def server_head(b, s, notices, error, ok):
+    """The top of the page of a broker that runs only on its dedicated server (no shared-host ports)."""
+    out = ["<div class=pagehead><div><h1>Your dedicated server</h1><p>Only the logins below can connect. Every topic "
+           "is yours, wildcards included.</p></div></div>", notices]
+    if error:
+        out.append(msg(e(error), "bad"))
+    if ok:
+        out.append(msg(e(ok), "ok"))
+    return "".join(out)
 
 
 def broker_block(b, names, error, ok, manage, identity=False, bridge_form_data=None, notices=""):
@@ -716,7 +771,7 @@ def api_block(b, p, manage, new_token=None, error=""):
     return "".join(out)
 
 
-def _server_fields(values, form, name_needed=False):
+def _server_fields(values, form, name_needed=False, domain=None):
     """The dedicated server's settings, for the setup form and the 'Change settings' form. values: the
     saved server (or None), form: what the patron sent last (shown again after an error)."""
     v = dict(values or {})
@@ -753,7 +808,8 @@ def _server_fields(values, form, name_needed=False):
             f"<option value={c}{' selected' if c == size else ''}>{e(servers.SIZES[c][0])}: {e(servers.SIZES[c][1])}"
             f"{' (included)' if i == 0 else ''}</option>" for i, c in enumerate(sizes)) + "</select>"))
     if name_needed:
-        out.append(name_input((form or {}).get("name"), "Your server's address", required=True))
+        out.append(name_input((form or {}).get("name"), "Your server's address", required=True,
+                              domain=domain or config.SERVER_DOMAIN))
     out.append("</div><h3>Listeners</h3>")
     rows = []
     for key, label, default in servers.LISTENERS:
@@ -797,6 +853,16 @@ def _server_fields(values, form, name_needed=False):
 def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
     """The patron page's dedicated server card (tiers in SERVER_TIERS)."""
     out = ["<section class=card id=server>"]
+    if not s and not b.get("shared", 1):   # the broker has no other home: ask for the server's settings
+        out.append("<h2>Set up your server</h2>" + (msg(e(error), "bad") if error else ""))
+        if not manage:
+            out.append("<p class=muted>Your membership isn't active, so a server can't be requested now.</p>")
+            return "".join(out) + "</section>"
+        out.append("<form method=post class=stack><input type=hidden name=action value=server-request>"
+                   "<input type=hidden name=s_agree value=1>"
+                   + _server_fields(None, form, name_needed=not b["name"])
+                   + "<button type=submit class=btn>Set up my server</button></form>")
+        return "".join(out) + "</section>"
     if not s:
         out.append("<div class=between><h2>Your dedicated server</h2><span class='tag brew'>Included</span></div>"
                    "<p>Your tier includes a server of your own, in the location you choose: its own IP address, "
@@ -822,7 +888,8 @@ def server_block(b, s, p, manage, error="", ok="", form=None, action=""):
         return "".join(out) + "</section>"
     text, cls = servers.status(s)
     short, more = split_status(text)
-    out.append(f"<div class=between><h2>Your dedicated server</h2><span class='status {cls}'>{e(short)}</span></div>")
+    title = "Your dedicated server" if b.get("shared", 1) else "Server"
+    out.append(f"<div class=between><h2>{title}</h2><span class='status {cls}'>{e(short)}</span></div>")
     if more:
         out.append(msg(e(cap(more)), cls))
     if error:
@@ -1394,7 +1461,17 @@ class Handler(BaseHTTPRequestHandler):
             notices += msg("Your paid membership has ended.", "warn")
         notices += pledge_notice(p)
         body = []
-        if broker:
+        if broker and not broker["shared"]:
+            body.append(server_head(broker, servers.for_broker(broker["id"]), notices, broker_error, broker_ok))
+            body.append(server_block(broker, servers.for_broker(broker["id"]), p,
+                                     manage and servers.has_server(p["tier_id"]), server_error, server_ok,
+                                     form if server_error else None, action))
+            body.append(logins_block(broker, brokers.logins(broker["id"]), manage))
+            body.append(bridges_block(broker, manage, form if action == "broker-bridge-save" and broker_error else None))
+            if api.has_api(p["tier_id"]):
+                body.append(api_block(broker, p, manage, new_token, api_error))
+            body.append(changes_block(broker))
+        elif broker:
             body.append(broker_block(broker, brokers.logins(broker["id"]), broker_error, broker_ok, manage,
                                      brokers.has_names(p["tier_id"]),
                                      form if action == "broker-bridge-save" and broker_error else None, notices))
@@ -1414,7 +1491,9 @@ class Handler(BaseHTTPRequestHandler):
                 member.append(("Next billing", e(date(p["next_charge_date"]))))
             body.append(tiles(member))
             own = active and plan and not found["site"]
-            card = ["<section class=card><h2>" + ("Your broker" if own else "Your broker account") + "</h2>"]
+            card = ["<section class=card><h2>" + (("Your dedicated server" if servers.has_server(p["tier_id"])
+                                                   else "Your private broker") if own else "Your broker account")
+                    + "</h2>"]
             if found["site"] and found["broker_user"]:
                 card.append(account_block(tenant, found["broker_user"], email, perk=on_perk_tenant and has_perk
                                           and perk_user.lower() == found["broker_user"].lower()))
@@ -1424,7 +1503,7 @@ class Handler(BaseHTTPRequestHandler):
                             f"</a> to set up your broker login.</p>")
             elif active and plan:
                 card.append(create_broker_form(broker_error, form if action == "broker-create" else None,
-                                               brokers.has_names(p["tier_id"])))
+                                               brokers.has_names(p["tier_id"]), servers.has_server(p["tier_id"])))
             elif active:
                 t = config.TENANTS[tenant]
                 value = ((form or {}).get("email") if action == "create" else None) or p["email"] or ""
@@ -1442,23 +1521,24 @@ class Handler(BaseHTTPRequestHandler):
                     + "<button type=submit class=btn>Create my account</button></div></form>")
                 if on_perk_tenant and perk_ok:
                     card.append("</section><section class=card>"
-                                f"<h2>Already have an account on {e(t['broker_host'])}?</h2>"
-                                f"<p>If it uses a different email, link it instead, and it gets the patron perk: "
-                                f"topics without the email prefix.</p>"
+                                f"<h2>{perk_heading()}</h2>"
+                                f"<p>Already have an account on {e(t['broker_host'])} under another email? Link it "
+                                f"instead of creating a new one. Your membership lets it use topics without the "
+                                f"email prefix.</p>"
                                 + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
             else:
                 card.append("<p>Your membership is not active, so no new account can be created here.</p>")
             body.append("".join(card) + "</section>")
         if perk_ok and not on_perk_tenant:
             site = config.TENANTS[service.PERK_TENANT]["site"]
-            body.append(f"<section class=card><h2>Bonus on the free broker ({e(site[8:])})</h2>")
+            body.append(f"<section class=card><h2>{perk_heading()}</h2>")
             if has_perk:
-                body.append(f"<p class=ok>Topic prefix not needed for your account <code>{e(perk_user)}</code> "
-                            f"there.</p><p>{PERK_TEXT}</p><p class=muted>Manage topics on your "
+                body.append(f"<p class=ok>Your account <code>{e(perk_user)}</code> on {e(site[8:])} doesn't need "
+                            f"the email prefix.</p><p>{PERK_TEXT}</p><p class=muted>Manage topics on your "
                             f"<a href='{e(site)}/configure'>dashboard</a> there.</p>")
             else:
-                body.append(f"<p>If you also use the free broker, link your account there and you can use "
-                            f"topics without the email prefix.</p>"
+                body.append(f"<p>Also use the free broker on {e(site[8:])}? Link your account there, and your "
+                            f"membership lets it use topics without the email prefix.</p>"
                             + link_form(link_message, (form or {}).get("email") if action == "link" else ""))
             body.append("</section>")
         body.append("<p class=muted><small>This page's address is private: please don't share it. To come back "
@@ -1529,6 +1609,9 @@ class Handler(BaseHTTPRequestHandler):
         ip = self.client_ip()
         bridge_target = ""
         try:
+            if action in ("broker-create", "broker-setup-server") and broker:
+                # The browser sent the form again (a refresh after creating): nothing to do.
+                return "", ("Your server is set up." if not broker["shared"] else "Your broker is set up.")
             if action == "broker-create":
                 if broker or not (active and plan) or found["site"]:
                     return "A broker can't be created from this page.", ""
@@ -1537,6 +1620,26 @@ class Handler(BaseHTTPRequestHandler):
                 bid = brokers.create(p["member_id"], p["tier_id"], user, pw, form.get("name"))
                 brokers.audit(bid, "page", "broker.create", user, ip=ip)
                 return "", "Your broker is being set up. It will be ready in a few seconds."
+            if action == "broker-setup-server":
+                if broker or not (active and plan) or not servers.has_server(p["tier_id"]):
+                    return "A server can't be set up from this page.", ""
+                if pw != pw2:
+                    return "The passwords do not match.", ""
+                name = (form.get("name") or "").strip().lower()
+                if not name:
+                    return "Your server needs its own address. Please choose a name.", ""
+                servers.parse_settings(form)   # check everything before anything is recorded
+                bid = brokers.create(p["member_id"], p["tier_id"], user, pw, name, shared=False)
+                try:
+                    servers.request(brokers.for_member(p["member_id"]), p["tier_id"], dict(form, s_agree="1"))
+                except Exception:
+                    store.execute("DELETE FROM broker_users WHERE broker_id=%s", (bid,))
+                    store.execute("DELETE FROM brokers WHERE id=%s", (bid,))
+                    raise
+                brokers.audit(bid, "page", "broker.create", user, ip=ip)
+                brokers.audit(bid, "page", "server.request", form.get("s_region"), ip=ip)
+                return "", ("Your server is being set up. " + ("It is usually ready within 15 minutes." if
+                            servers.automated() else "We set it up within 1 business day and message you on Patreon."))
             if not broker or p["patron_status"] not in service.PERK_STATUSES or p["deleted"]:
                 return "Your broker can't be changed right now.", ""
             if action == "broker-name":
@@ -1724,7 +1827,7 @@ def _admin_brokers(known):
                    f"{e(STATUS_TEXT.get(b['patron_status'], b['patron_status']))}</span></td>"
                    f"<td>{e(brokers.fqdn(b['name'])) if b['name'] else '-'}"
                    + (f"<br><span class=warn>certificate pending</span>" if b["name"] and b["name_applied"] != b["name"] else "")
-                   + f"</td><td>{min(ports.values())}-{max(ports.values())}</td><td>{e(b['max_conn'])} conn, "
+                   + f"</td><td>{f'{min(ports.values())}-{max(ports.values())}' if b['shared'] else 'server only'}</td><td>{e(b['max_conn'])} conn, "
                    f"{e(b['mem_mb'])} MB</td><td>{e(b['state'])}</td><td>{host}</td>"
                    f"<td>{n_logins.get(b['id'], 0)}</td><td>{buttons}</td></tr>")
     return "".join(out) + "</table></div></section>"
